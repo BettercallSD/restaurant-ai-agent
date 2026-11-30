@@ -94,10 +94,16 @@ redirect a call to a different restaurant. Rate-limited (300/15min — a single 
 can involve several tool calls). Every call is logged to `ai_actions`, success or failure. See
 `AI_TOOLS.md` for each tool's exact input/output shape.
 
+## Messages (drafts) — staff only
+- `GET /restaurants/:restaurantId/messages?status=&date=` — confirmation / reminder text drafts
+  (nothing is sent; see `docs/MESSAGES.md`). An AI session token gets 403. `status` is
+  `READY|SENT|FAILED|SUPERSEDED`; `date` filters on the day a draft is due.
+  → `{ success, messages: [{ id, reservationId, customerId, kind, channel, toPhone, language, body, sendAt, status, createdAt }] }`
+
 ## Staff dashboard (web page)
 `GET /dashboard/` serves the staff dashboard (`public/dashboard/`), and `GET /` redirects there.
 It's static HTML/JS that signs in with `POST /auth/login` and reads the staff-only list endpoints
-above. Served with a strict same-origin Content-Security-Policy and `X-Frame-Options: DENY`.
+above (reservations, orders, AI calls, message drafts). Served with a strict same-origin Content-Security-Policy and `X-Frame-Options: DENY`.
 
 ## Not yet built
 - `POST`/`PATCH` on tables and menu items (staff-only; the auth mechanism exists, the endpoints

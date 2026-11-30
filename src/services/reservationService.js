@@ -3,6 +3,7 @@ const reservationRepository = require('../repositories/reservationRepository');
 const customerRepository = require('../repositories/customerRepository');
 const tableRepository = require('../repositories/tableRepository');
 const tableAllocationService = require('./tableAllocationService');
+const messageDraftService = require('./messageDraftService');
 const openingHoursService = require('./openingHoursService');
 const { assertReservationTransition } = require('./stateTransitionService');
 const { conflict, notFound, validationError } = require('../errors/AppError');
@@ -108,6 +109,13 @@ async function createReservation(restaurant, { customerPhone, customerName, date
         client
       );
       await reservationRepository.insertTables(created.id, allocation.map((t) => t.id), client);
+      await messageDraftService.replaceForReservation(client, {
+        restaurant,
+        customer,
+        reservation: created,
+        tableLabels: allocation.map((t) => t.label),
+        updated: false,
+      });
       return { reservation: created, tables: allocation };
     });
   } catch (err) {
@@ -177,6 +185,8 @@ async function modifyReservation(restaurant, reservationId, { partySize, date, t
   const { date: endDate, time: endTime } = addMinutes(newDate, newTime, durationMinutes);
   const endAt = toTimestampString(endDate, endTime);
 
+  const customer = await customerRepository.findById(existing.customerId);
+
   const result = await withTransaction(async (client) => {
     const allocation = await tableAllocationService.allocateWithLock(client, {
       restaurant,
@@ -195,6 +205,13 @@ async function modifyReservation(restaurant, reservationId, { partySize, date, t
       { partySize: newPartySize, date: newDate, time: newTime, durationMinutes },
       client
     );
+    await messageDraftService.replaceForReservation(client, {
+      restaurant,
+      customer,
+      reservation: updated,
+      tableLabels: allocation.map((t) => t.label),
+      updated: true,
+    });
     return { reservation: updated, tables: allocation };
   });
 
@@ -222,9 +239,11 @@ async function cancelReservation(restaurant, reservationId) {
   }
 
   assertReservationTransition(existing.status, 'CANCELLED');
-  const updated = await withTransaction((client) =>
-    reservationRepository.updateStatus(existing.id, restaurant.id, 'CANCELLED', client)
-  );
+  const updated = await withTransaction(async (client) => {
+    const cancelled = await reservationRepository.updateStatus(existing.id, restaurant.id, 'CANCELLED', client);
+    await messageDraftService.dropForReservation(client, existing.id);
+    return cancelled;
+  });
   return formatReservation(updated);
 }
 

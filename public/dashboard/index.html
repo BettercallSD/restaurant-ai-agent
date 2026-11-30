@@ -45,6 +45,7 @@
       <button class="tab active" data-tab="reservations" role="tab">Reservations</button>
       <button class="tab" data-tab="orders" role="tab">Orders</button>
       <button class="tab" data-tab="calls" role="tab">AI Calls</button>
+      <button class="tab" data-tab="messages" role="tab">Messages</button>
     </nav>
 
     <main>
@@ -75,6 +76,15 @@
           </aside>
         </div>
         <p id="calls-empty" class="empty" hidden>No calls yet.</p>
+      </section>
+
+      <section id="tab-messages" class="tab-panel" hidden>
+        <p class="muted note">Drafts only. Nothing is sent yet: these are the texts a sender would deliver, listed by the date they are due.</p>
+        <table class="data">
+          <thead><tr><th>Due</th><th>Type</th><th>To</th><th>Status</th><th>Message</th></tr></thead>
+          <tbody id="messages-body"></tbody>
+        </table>
+        <p id="messages-empty" class="empty" hidden>No message drafts due on this date.</p>
       </section>
     </main>
     <p id="app-error" class="error banner" role="alert" hidden></p>

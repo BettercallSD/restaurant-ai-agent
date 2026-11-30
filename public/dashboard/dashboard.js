@@ -76,6 +76,7 @@
     CONFIRMED: 'ok', COMPLETED: 'ok', SUCCESS: 'ok',
     PENDING: 'warn', PREPARING: 'warn', ACTIVE: 'warn',
     CANCELLED: 'bad', NO_SHOW: 'bad', ABANDONED: 'bad', FAILURE: 'bad',
+    READY: 'warn', SENT: 'ok', FAILED: 'bad',
   };
 
   // --- DOM helpers (all user/customer text goes through textContent, never innerHTML) ---
@@ -146,6 +147,20 @@
     const active = reservations.filter((r) => r.status !== 'CANCELLED' && r.status !== 'NO_SHOW');
     $('stat-reservations').textContent = active.length;
     $('stat-guests').textContent = active.reduce((sum, r) => sum + r.partySize, 0);
+  }
+
+  async function loadMessages() {
+    const { messages } = await api(`/restaurants/${state.restaurantId}/messages?date=${state.date}`);
+    const rows = messages.map((m) =>
+      el('tr', {}, [
+        td(`${m.sendAt.slice(0, 10)} ${formatTime(m.sendAt.slice(11))}`),
+        td(m.kind === 'CONFIRMATION' ? 'Confirmation' : 'Reminder'),
+        td(m.toPhone),
+        td(pill(m.status)),
+        td(m.body, 'wrap'),
+      ])
+    );
+    fillTable('messages-body', 'messages-empty', rows);
   }
 
   async function loadOrders() {
@@ -223,7 +238,7 @@
 
   async function refresh() {
     try {
-      await Promise.all([loadReservations(), loadOrders(), loadCalls(), loadCallDetail()]);
+      await Promise.all([loadReservations(), loadOrders(), loadCalls(), loadCallDetail(), loadMessages()]);
       showError('');
     } catch (err) {
       if (err instanceof SessionExpired) return signOut('Your session expired. Please sign in again.');

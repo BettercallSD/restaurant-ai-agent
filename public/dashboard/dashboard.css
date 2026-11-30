@@ -131,3 +131,4 @@ table.data tbody tr.selected { background: var(--brand-soft); }
   .calls-layout { grid-template-columns: 1fr; }
   .call-detail { border-left: none; border-top: 1px solid var(--border); }
 }
+.note { margin: 0; padding: 10px 12px; }

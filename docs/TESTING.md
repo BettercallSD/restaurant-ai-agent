@@ -111,6 +111,17 @@ automated suite covers it):
   plain REST endpoints exercised above. This is the surface the voice/orchestration layer will
   actually call, so it's the natural next manual pass once the above is confirmed.
 
+## Message drafts
+Covered in `tests/unit/messageTemplates.test.js`, `tests/unit/messageDraftService.test.js` and
+`tests/integration/messageDrafts.test.js`: wording (English and Nepali), table opt-in, name
+sanitising, reminder timing (including across midnight and inside the lead window), drafts
+created / replaced / retired with the booking, no duplicates on an idempotent retry, none left
+behind by a failed booking, and the staff-only endpoint (401 / 403 / 400 / 404).
+
+Manual check: book a table, open the dashboard's **Messages** tab, confirm the confirmation draft
+reads correctly and shows as `READY`; move the date picker to the booking date to see the
+reminder; modify the booking and confirm the old drafts show as `SUPERSEDED`.
+
 ## Commands
 
 ```bash

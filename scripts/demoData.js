@@ -9,6 +9,7 @@
  *
  *   npm run demo:data                     # against http://localhost:3000
  *   BASE_URL=https://... npm run demo:data
+ *   DEMO_DAY_OFFSET=1 npm run demo:data   # reservations for tomorrow (use late in the day)
  */
 const crypto = require('crypto');
 
@@ -90,7 +91,9 @@ async function main() {
   // Book on today if there are still bookable slots, otherwise tomorrow. The availability check
   // doubles as a sample call: someone asks what's free, then hangs up.
   const today = todayIn(restaurant.timezone);
-  let date = today;
+  // Reservations default to today. Run late in the day, few slots remain and the scripted calls
+  // crowd each other, so DEMO_DAY_OFFSET=1 books them for tomorrow instead (orders stay today).
+  let date = todayIn(restaurant.timezone, Number(process.env.DEMO_DAY_OFFSET || 0));
   const enquiry = await new Call(restaurantId, phoneFor(0)).start();
   await enquiry.say('ai', `Namaste! Thank you for calling ${restaurant.name}. How can I help you?`);
   await enquiry.say('customer', 'What times do you have for two people?');
@@ -151,11 +154,17 @@ async function main() {
     const busy = slot(2);
     const { tables } = await call('GET', `/restaurants/${restaurantId}/tables`);
     for (const [i, t] of tables.entries()) {
-      await call('POST', `/restaurants/${restaurantId}/reservations`, {
-        token: staffToken,
-        idempotencyKey: crypto.randomUUID(),
-        body: { customer: { name: `Walk-in group ${i + 1}`, phone: phoneFor(20 + i) }, date, time: busy, partySize: t.capacity },
-      });
+      try {
+        await call('POST', `/restaurants/${restaurantId}/reservations`, {
+          token: staffToken,
+          idempotencyKey: crypto.randomUUID(),
+          body: { customer: { name: `Walk-in group ${i + 1}`, phone: phoneFor(20 + i) }, date, time: busy, partySize: t.capacity },
+        });
+      } catch (err) {
+        // A table can already be held by an earlier sample booking that overlaps this slot (most
+        // likely when run late in the day, with few slots left). It is full either way, so go on.
+        if (!String(err.message).includes('RESERVATION_UNAVAILABLE')) throw err;
+      }
     }
     const c = await new Call(restaurantId, phoneFor(3)).start();
     await c.say('ai', `Namaste! Thank you for calling ${restaurant.name}. How can I help you?`);

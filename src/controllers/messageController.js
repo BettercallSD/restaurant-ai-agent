@@ -1,0 +1,15 @@
+const messageDraftRepository = require('../repositories/messageDraftRepository');
+const { asyncHandler } = require('../middleware/asyncHandler');
+
+// Staff-only outbox view of the confirmation / reminder drafts. Bodies include the guest's name
+// and phone number, so this stays behind staff auth (see messageRoutes.js) and is never exposed
+// to the AI tool layer.
+const listMessages = asyncHandler(async (req, res) => {
+  const messages = await messageDraftRepository.listForRestaurant(req.restaurant.id, {
+    status: req.query.status,
+    date: req.query.date,
+  });
+  res.json({ success: true, messages });
+});
+
+module.exports = { listMessages };

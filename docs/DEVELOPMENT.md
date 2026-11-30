@@ -327,6 +327,12 @@ orchestration) are deferred until the pitch is approved.
     error response (now first 5 issues only), and invalid JSON / oversized bodies returned 500
     instead of 400/413. Order item arrays are now capped at 50 lines.
   116/116 tests passing.
+- Confirmation and reminder text drafts (`docs/MESSAGES.md`): every booking now writes a
+  confirmation and a reminder draft in the same transaction (replaced when the booking changes,
+  retired when it is cancelled); English and Nepali wording; per-restaurant language, table-number
+  opt-in and reminder lead time; a staff-only `GET /restaurants/:id/messages` and a **Messages**
+  dashboard tab. **Nothing is sent**: no SMS provider is connected. Nepali wording is unreviewed.
+  151/151 tests passing.
 
 ## Current task
 Pitch. Building the paid pieces (telephony, STT/TTS, LLM orchestration) waits on approval.

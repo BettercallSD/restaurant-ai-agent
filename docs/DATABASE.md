@@ -26,6 +26,9 @@ The tenant root.
 | opening_hours | jsonb not null | per-weekday open/close, used by alternative-time search |
 | allow_table_combination | boolean not null default false | gates multi-table allocation |
 | is_active | boolean not null default true | |
+| message_language | text not null default 'en' | `en` or `ne`; language of guest texts (`MESSAGES.md`) |
+| message_show_table | boolean not null default false | name the table in guest texts |
+| reminder_lead_minutes | integer not null default 180 | 15 to 1440 |
 
 ### `users`
 Staff/admin accounts (dashboard login). Not customers.
@@ -119,6 +122,24 @@ true).
 | reservation_id | uuid fk → reservations | |
 | table_id | uuid fk → tables | |
 | primary key (reservation_id, table_id) | | |
+
+### `message_drafts`
+Confirmation / reminder text drafts. Nothing sends them yet (`MESSAGES.md`).
+| column | type | notes |
+|---|---|---|
+| id | uuid pk | |
+| restaurant_id | uuid fk → restaurants | cascade delete |
+| reservation_id | uuid fk → reservations | cascade delete |
+| customer_id | uuid fk → customers | cascade delete |
+| kind | text | `CONFIRMATION` or `REMINDER` |
+| channel | text default 'SMS' | only `SMS` |
+| to_phone | text | the customer's number for this booking |
+| language | text | `en` or `ne` |
+| body | text | the full message text |
+| send_at | timestamp (no zone) | restaurant-local wall-clock time, like reservation dates |
+| status | text default 'READY' | `READY`, `SENT`, `FAILED`, `SUPERSEDED`; only `READY` and `SUPERSEDED` are set today |
+Unique partial index `message_drafts_one_ready_per_kind` on (reservation_id, kind) where
+status = 'READY': at most one waiting draft of each kind per reservation.
 
 ### `orders`
 | column | type | notes |

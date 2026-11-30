@@ -163,3 +163,20 @@ section) with no refresh-token flow yet.
 in this hackathon; a refresh-token rotation system is real work that doesn't change whether the
 *agentic* core (reservation/order/AI-tool path) is secure. Documented here explicitly as a known
 v1 simplification rather than an oversight — see Definition of Done tracking in `DEVELOPMENT.md`.
+
+## Guest text messages are drafted inside the booking transaction, and nothing is sent yet
+
+**Decision**: creating, changing or cancelling a reservation also writes (or retires) its
+confirmation and reminder drafts in `message_drafts`, in the same transaction. No SMS provider is
+connected; drafts wait in `READY`.
+
+**Why**: drafting inside the transaction means a booking can never exist without its texts (or
+the reverse), and a retried request cannot double them. Storing the finished text, not just "a
+message is due", means staff can review exactly what a guest will receive, and the wording can be
+reviewed (and the Nepali checked by a native speaker) before any provider or per-message cost is
+committed to. A separate sender can be added later without touching the booking path.
+
+**Also decided**: the table number is left out of texts unless the restaurant opts in
+(`message_show_table`), because tables are often re-arranged during service. A booking made
+inside the reminder window gets only the confirmation. A cancellation drops the waiting reminder
+but drafts no cancellation text.

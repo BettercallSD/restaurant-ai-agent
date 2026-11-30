@@ -10,6 +10,7 @@ const { publicReadLimiter } = require('../middleware/rateLimiters');
 const reservationRoutes = require('./reservationRoutes');
 const orderRoutes = require('./orderRoutes');
 const sessionRoutes = require('./sessionRoutes');
+const messageRoutes = require('./messageRoutes');
 
 const router = express.Router();
 const restaurantId = validateUuidParam('restaurantId');
@@ -32,6 +33,7 @@ router.get(
 // requires an authenticated, authorized actor (AI session token or staff JWT).
 router.use('/:restaurantId/reservations', restaurantId, resolveRestaurant, authenticate, authorizeActor, reservationRoutes);
 router.use('/:restaurantId/orders', restaurantId, resolveRestaurant, authenticate, authorizeActor, orderRoutes);
+router.use('/:restaurantId/messages', restaurantId, resolveRestaurant, authenticate, authorizeActor, messageRoutes);
 
 // Sessions only need the restaurant resolved here — the create route is intentionally public
 // (it's what issues the aiToken), and every other session route applies authenticate +
