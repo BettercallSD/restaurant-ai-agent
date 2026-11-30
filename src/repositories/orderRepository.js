@@ -83,13 +83,18 @@ async function findByIdForRestaurant(id, restaurantId, executor = pool) {
   return result.rows[0] ? mapOrder(result.rows[0]) : null;
 }
 
-async function updateStatus(id, restaurantId, status, client) {
+/**
+ * `expectedStatus` (optional) makes the change conditional: it only applies if the order is still
+ * in that status, so two staff members acting on the same order at once cannot overwrite each
+ * other. Returns null when nothing matched.
+ */
+async function updateStatus(id, restaurantId, status, client, expectedStatus = null) {
   const result = await client.query(
     `UPDATE orders
      SET status = $3
-     WHERE id = $1 AND restaurant_id = $2
+     WHERE id = $1 AND restaurant_id = $2 AND ($4::text IS NULL OR status = $4)
      RETURNING id, restaurant_id, customer_id, reservation_id, status, subtotal_cents, total_cents, idempotency_key`,
-    [id, restaurantId, status]
+    [id, restaurantId, status, expectedStatus]
   );
   return result.rows[0] ? mapOrder(result.rows[0]) : null;
 }
@@ -112,7 +117,13 @@ async function updateTotals(id, restaurantId, { subtotalCents, totalCents }, cli
 async function listForDashboard(restaurantId, timezone, { date } = {}, executor = pool) {
   const orders = await executor.query(
     `SELECT o.id, o.reservation_id, o.status, o.subtotal_cents, o.total_cents, o.created_at,
-            c.name AS customer_name, c.phone AS customer_phone
+            c.name AS customer_name, c.phone AS customer_phone,
+            COALESCE(
+              (SELECT array_agg(t.label ORDER BY t.label)
+               FROM reservation_tables rt JOIN tables t ON t.id = rt.table_id
+               WHERE rt.reservation_id = o.reservation_id),
+              '{}'
+            ) AS table_labels
      FROM orders o
      JOIN customers c ON c.id = o.customer_id
      WHERE o.restaurant_id = $1
@@ -150,6 +161,7 @@ async function listForDashboard(restaurantId, timezone, { date } = {}, executor 
     totalCents: row.total_cents,
     createdAt: row.created_at,
     customer: { name: row.customer_name, phone: row.customer_phone },
+    tables: row.table_labels,
     items: itemsByOrder.get(row.id) ?? [],
   }));
 }

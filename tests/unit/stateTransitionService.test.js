@@ -49,3 +49,35 @@ describe('order state transitions', () => {
     expect(() => assertOrderTransition('COMPLETED', 'CANCELLED')).toThrow();
   });
 });
+
+describe('order transitions by flow', () => {
+  test('the full flow (the default) steps through every status and rejects shortcuts', () => {
+    expect(() => assertOrderTransition('PENDING', 'CONFIRMED')).not.toThrow();
+    expect(() => assertOrderTransition('CONFIRMED', 'PREPARING', 'FULL')).not.toThrow();
+    expect(() => assertOrderTransition('PREPARING', 'COMPLETED', 'FULL')).not.toThrow();
+    expect(() => assertOrderTransition('PENDING', 'COMPLETED', 'FULL')).toThrow(
+      expect.objectContaining({ code: 'INVALID_ORDER_TRANSITION' })
+    );
+  });
+
+  test('the simple flow finishes any active order in one step', () => {
+    for (const from of ['PENDING', 'CONFIRMED', 'PREPARING']) {
+      expect(() => assertOrderTransition(from, 'COMPLETED', 'SIMPLE')).not.toThrow();
+    }
+  });
+
+  test('the simple flow does not offer the middle statuses, and nothing leaves a finished order', () => {
+    for (const to of ['CONFIRMED', 'PREPARING']) {
+      expect(() => assertOrderTransition('PENDING', to, 'SIMPLE')).toThrow(/simple order flow/);
+    }
+    expect(() => assertOrderTransition('COMPLETED', 'COMPLETED', 'SIMPLE')).toThrow();
+    expect(() => assertOrderTransition('CANCELLED', 'COMPLETED', 'SIMPLE')).toThrow();
+  });
+
+  test('cancelling follows the same rule in both flows', () => {
+    for (const flow of ['FULL', 'SIMPLE']) {
+      expect(() => assertOrderTransition('PENDING', 'CANCELLED', flow)).not.toThrow();
+      expect(() => assertOrderTransition('PREPARING', 'CANCELLED', flow)).toThrow();
+    }
+  });
+});

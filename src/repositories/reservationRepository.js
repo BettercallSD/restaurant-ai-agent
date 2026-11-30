@@ -113,14 +113,15 @@ async function findMostRecentActiveByPhone(restaurantId, phone, executor = pool)
   return result.rows[0] ? mapReservation(result.rows[0]) : null;
 }
 
-async function updateStatus(id, restaurantId, status, client) {
+/** `expectedStatus` makes the change conditional, as in orderRepository.updateStatus. */
+async function updateStatus(id, restaurantId, status, client, expectedStatus = null) {
   const result = await client.query(
     `UPDATE reservations
      SET status = $3
-     WHERE id = $1 AND restaurant_id = $2
+     WHERE id = $1 AND restaurant_id = $2 AND ($4::text IS NULL OR status = $4)
      RETURNING id, restaurant_id, customer_id, party_size, reservation_date, reservation_time,
                duration_minutes, status, special_requests, idempotency_key`,
-    [id, restaurantId, status]
+    [id, restaurantId, status, expectedStatus]
   );
   return result.rows[0] ? mapReservation(result.rows[0]) : null;
 }

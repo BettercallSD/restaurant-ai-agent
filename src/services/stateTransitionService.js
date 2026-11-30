@@ -21,8 +21,22 @@ const ORDER_TRANSITIONS = {
   CANCELLED: [],
 };
 
+/**
+ * SIMPLE flow (small kitchens): an order is New until it is Done. Any order that is still active,
+ * including one already moved to CONFIRMED / PREPARING before a restaurant switched flows, can be
+ * finished directly. Stepping through the middle statuses is not offered. Cancelling follows the
+ * same rules as the full flow. FULL is ORDER_TRANSITIONS above, untouched.
+ */
+const SIMPLE_FLOW_ACTIVE = ['PENDING', 'CONFIRMED', 'PREPARING'];
+
 function canTransition(transitions, from, to) {
   return (transitions[from] ?? []).includes(to);
+}
+
+function canTransitionOrder(from, to, flow) {
+  if (flow === 'SIMPLE' && to === 'COMPLETED') return SIMPLE_FLOW_ACTIVE.includes(from);
+  if (flow === 'SIMPLE' && (to === 'CONFIRMED' || to === 'PREPARING')) return false;
+  return canTransition(ORDER_TRANSITIONS, from, to);
 }
 
 /**
@@ -41,9 +55,10 @@ function assertReservationTransition(from, to) {
   }
 }
 
-function assertOrderTransition(from, to) {
-  if (!canTransition(ORDER_TRANSITIONS, from, to)) {
-    throw new AppError('INVALID_ORDER_TRANSITION', `Cannot move an order from ${from} to ${to}.`, 409);
+function assertOrderTransition(from, to, flow = 'FULL') {
+  if (!canTransitionOrder(from, to, flow)) {
+    const hint = flow === 'SIMPLE' && (to === 'CONFIRMED' || to === 'PREPARING') ? ' This restaurant uses the simple order flow (New, then Done).' : '';
+    throw new AppError('INVALID_ORDER_TRANSITION', `Cannot move an order from ${from} to ${to}.${hint}`, 409);
   }
 }
 

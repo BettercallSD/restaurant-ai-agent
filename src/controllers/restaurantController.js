@@ -13,6 +13,7 @@ const getRestaurant = asyncHandler(async (req, res) => {
       address: restaurant.address,
       openingHours: restaurant.openingHours,
       timezone: restaurant.timezone,
+      orderFlow: restaurant.orderFlow,
     },
   });
 });

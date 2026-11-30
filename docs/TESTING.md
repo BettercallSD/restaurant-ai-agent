@@ -111,6 +111,23 @@ automated suite covers it):
   plain REST endpoints exercised above. This is the surface the voice/orchestration layer will
   actually call, so it's the natural next manual pass once the above is confirmed.
 
+## Status changes
+`tests/integration/statusUpdates.test.js`: the full order flow with audit rows, no-op on repeat,
+skipped steps (409), cancelled / completed orders, rejected statuses (400), staff-only (401 /
+403), unknown ids (404), the conditional update, table labels on the order list, booking
+completed (reminder retired), no-show only after the start time, and invalid booking changes.
+
+The simple flow (New → Done in one step, middle steps rejected, an order already in a middle status
+still finishable) and the transition rules for both flows are covered in the same file and in
+`tests/unit/stateTransitionService.test.js`.
+
+Manual check (browser): Orders tab, finish an order with one tap (simple flow), switch
+`order_flow` to `FULL` and walk an order New → Accepted → Cooking → Completed, place an order from
+another window and confirm the banner, page-title count and highlight appear (and the chime, once
+Sound is on), open the page and change the date and confirm neither alerts. Then: confirm the filter
+counts move, search, switch to Table view, Export CSV, and check that a customer named
+`=1+1` is exported as `'=1+1`.
+
 ## Message drafts
 Covered in `tests/unit/messageTemplates.test.js`, `tests/unit/messageDraftService.test.js` and
 `tests/integration/messageDrafts.test.js`: wording (English and Nepali), table opt-in, name

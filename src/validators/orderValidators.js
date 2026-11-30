@@ -25,4 +25,9 @@ const modifyOrderSchema = z.object({
   items: orderItems,
 });
 
-module.exports = { orderItemSchema, orderItems, createOrderSchema, modifyOrderSchema };
+// Kitchen flow only. Cancelling is its own endpoint, and PENDING is where every order starts.
+const orderStatusSchema = z.object({
+  status: z.enum(['CONFIRMED', 'PREPARING', 'COMPLETED']),
+});
+
+module.exports = { orderItemSchema, orderItems, createOrderSchema, modifyOrderSchema, orderStatusSchema };

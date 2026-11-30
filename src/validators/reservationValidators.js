@@ -22,4 +22,9 @@ const modifyReservationSchema = z
     message: 'At least one of date, time, or partySize must be provided.',
   });
 
-module.exports = { createReservationSchema, modifyReservationSchema };
+// What staff can record about a booking. Cancelling is its own endpoint.
+const reservationStatusSchema = z.object({
+  status: z.enum(['CONFIRMED', 'COMPLETED', 'NO_SHOW']),
+});
+
+module.exports = { createReservationSchema, modifyReservationSchema, reservationStatusSchema };

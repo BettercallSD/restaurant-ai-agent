@@ -48,6 +48,11 @@ create/modify/cancel).
   `{ success, reservations: [{ id, date, time, partySize, status, specialRequests, customer: { name, phone }, tables: ['T3'] }] }`
 - `GET /restaurants/:restaurantId/reservations/:reservationId`
 - `PATCH /restaurants/:restaurantId/reservations/:reservationId` — any of `{ date, time, partySize }`
+- `POST /restaurants/:restaurantId/reservations/:reservationId/status` — **staff only**. Record
+  what happened: `{ status: 'CONFIRMED' | 'COMPLETED' | 'NO_SHOW' }`. `NO_SHOW` is only accepted
+  once the booking's start time has passed (409 `RESERVATION_NOT_STARTED`). Same no-op, conflict
+  and audit behaviour as the order endpoint; completing or no-showing a booking also retires its
+  waiting reminder text (`docs/MESSAGES.md`).
 - `POST /restaurants/:restaurantId/reservations/:reservationId/cancel` — idempotent
 
 ## Orders — requires auth
@@ -58,9 +63,18 @@ Same auth/rate-limit model as reservations.
   → 201 `{ success, order: { id, status, reservationId, items, subtotalCents, totalCents } }`
 - `GET /restaurants/:restaurantId/orders?date=YYYY-MM-DD` — **staff only**. Newest first; `date`
   (optional) is the order's creation day in the restaurant's own timezone:
-  `{ success, orders: [{ id, reservationId, status, subtotalCents, totalCents, createdAt, customer: { name, phone }, items: [{ menuItemId, name, quantity, unitPriceCents, lineTotalCents }] }] }`
+  `{ success, orders: [{ id, reservationId, status, subtotalCents, totalCents, createdAt, customer: { name, phone }, tables: ['T3'], items: [{ menuItemId, name, quantity, unitPriceCents, lineTotalCents }] }] }`
+  (`tables` are the labels of the linked booking's tables, empty when the order has no booking.)
 - `GET /restaurants/:restaurantId/orders/:orderId`
 - `PATCH /restaurants/:restaurantId/orders/:orderId` — `{ items: [...] }` (full replacement, only while `PENDING`)
+- `POST /restaurants/:restaurantId/orders/:orderId/status` — **staff only** (no token 401, AI
+  token 403). `{ status: 'CONFIRMED' | 'PREPARING' | 'COMPLETED' }`. The allowed changes depend on
+  the restaurant's `order_flow` (returned as `orderFlow` by `GET /restaurants/:id`):
+  `FULL` follows `PENDING → CONFIRMED → PREPARING → COMPLETED`; `SIMPLE` (the default) only
+  accepts `COMPLETED`, from any active status (`CONFIRMED` / `PREPARING` are rejected). A change
+  the flow does not allow is 409 `INVALID_ORDER_TRANSITION`; asking for the status it already has succeeds as a no-op; if someone
+  else changed the order a moment earlier it is 409 `ORDER_STATUS_CHANGED`. Each change is written
+  to `audit_logs`. Limit: 300 per 15 minutes per IP.
 - `POST /restaurants/:restaurantId/orders/:orderId/cancel` — idempotent
 
 ## Conversation sessions — creation is public, everything else requires auth
@@ -103,7 +117,10 @@ can involve several tool calls). Every call is logged to `ai_actions`, success o
 ## Staff dashboard (web page)
 `GET /dashboard/` serves the staff dashboard (`public/dashboard/`), and `GET /` redirects there.
 It's static HTML/JS that signs in with `POST /auth/login` and reads the staff-only list endpoints
-above (reservations, orders, AI calls, message drafts). Served with a strict same-origin Content-Security-Policy and `X-Frame-Options: DENY`.
+above (reservations, orders, AI calls, message drafts). Orders can be viewed as cards or a
+table, filtered by status, searched and exported to CSV, with a new-order alert (banner, page-title
+count, optional chime); staff move orders and bookings along with
+buttons that call the status endpoints. Served with a strict same-origin Content-Security-Policy and `X-Frame-Options: DENY`.
 
 ## Not yet built
 - `POST`/`PATCH` on tables and menu items (staff-only; the auth mechanism exists, the endpoints

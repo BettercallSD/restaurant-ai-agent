@@ -137,6 +137,15 @@ in the Phase 17 final audit before declaring the backend complete.
       tenant/cross-session access, and rate limiting all verified both in the automated suite and
       live against a running server)
 
+## Staff status changes and CSV export
+- The status endpoints are staff-only (AI session tokens get 403), validated with zod, use a
+  conditional update so concurrent staff actions cannot overwrite each other, and write an
+  `audit_logs` row (actor, from, to) for every change.
+- The dashboard's CSV export neutralises spreadsheet formula injection: a cell starting with
+  `=`, `+`, `-` or `@` (customer names are typed by callers) is prefixed with an apostrophe,
+  except genuine phone numbers. Order cards render every customer-supplied value with
+  `textContent`; a name like `<img src=x onerror=...>` was checked to appear as plain text.
+
 ## Known tradeoffs (documented, not defects)
 
 Every item below is a deliberate scope decision, stated plainly rather than left implicit:

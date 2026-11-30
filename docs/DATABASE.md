@@ -29,6 +29,7 @@ The tenant root.
 | message_language | text not null default 'en' | `en` or `ne`; language of guest texts (`MESSAGES.md`) |
 | message_show_table | boolean not null default false | name the table in guest texts |
 | reminder_lead_minutes | integer not null default 180 | 15 to 1440 |
+| order_flow | text not null default 'SIMPLE' | `SIMPLE` (New → Done) or `FULL` (New → Accepted → Cooking → Completed); see `DECISIONS.md` |
 
 ### `users`
 Staff/admin accounts (dashboard login). Not customers.

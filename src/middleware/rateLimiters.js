@@ -56,6 +56,17 @@ const mutationLimiter = rateLimit({
   handler: jsonRateLimitResponse,
 });
 
+// Staff tapping through a busy service (accept, start cooking, complete, per order) makes far more
+// requests than a caller creating bookings, so this is looser than mutationLimiter. It is only
+// ever applied behind staff authentication.
+const staffActionLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 300,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: jsonRateLimitResponse,
+});
+
 // A single conversation turn can involve several tool calls (check availability, then book, for
 // example), so this is more generous than mutationLimiter — scoped per IP, same as the others.
 const aiToolLimiter = rateLimit({
@@ -66,4 +77,11 @@ const aiToolLimiter = rateLimit({
   handler: jsonRateLimitResponse,
 });
 
-module.exports = { publicReadLimiter, authLimiter, sessionCreateLimiter, mutationLimiter, aiToolLimiter };
+module.exports = {
+  publicReadLimiter,
+  authLimiter,
+  sessionCreateLimiter,
+  mutationLimiter,
+  staffActionLimiter,
+  aiToolLimiter,
+};

@@ -15,7 +15,44 @@
     activeTab: 'reservations',
     selectedCallId: null,
     timer: null,
+    orders: [],
+    orderFilter: 'ALL',
+    orderQuery: '',
+    orderView: 'cards',
+    expandedOrders: new Set(),
+    // New-order alert: which orders this page has already seen, and which arrived since the last
+    // time someone acknowledged the banner.
+    alertDate: null,
+    knownOrderIds: new Set(),
+    freshOrders: new Set(),
+    alertSound: false,
   };
+
+  // --- orders: labels and the flow (the server enforces the same rules) ---
+  // Each restaurant uses one of two flows (restaurants.order_flow):
+  //   SIMPLE (default): New -> Done. For small kitchens where nobody taps "accepted" / "cooking".
+  //   FULL: New -> Accepted -> Cooking -> Completed. For restaurants with a separate kitchen that
+  //         wants every step tracked. Kept complete below so it can be switched on per restaurant.
+  const ORDER_TONE = { PENDING: 'new', CONFIRMED: 'info', PREPARING: 'warn', COMPLETED: 'ok', CANCELLED: 'bad' };
+  const ORDER_LABEL_FULL = { PENDING: 'New', CONFIRMED: 'Accepted', PREPARING: 'Cooking', COMPLETED: 'Completed', CANCELLED: 'Cancelled' };
+  const ORDER_LABEL_SIMPLE = { PENDING: 'New', CONFIRMED: 'Accepted', PREPARING: 'Cooking', COMPLETED: 'Done', CANCELLED: 'Cancelled' };
+  const ORDER_NEXT_FULL = {
+    PENDING: { label: 'Accept order', to: 'CONFIRMED' },
+    CONFIRMED: { label: 'Start cooking', to: 'PREPARING' },
+    PREPARING: { label: 'Mark completed', to: 'COMPLETED' },
+  };
+  // In the simple flow every active order is finished in one tap (the server allows it from any
+  // active status, so an order already moved on under the full flow can still be closed).
+  const ORDER_NEXT_SIMPLE = {
+    PENDING: { label: 'Mark done', to: 'COMPLETED' },
+    CONFIRMED: { label: 'Mark done', to: 'COMPLETED' },
+    PREPARING: { label: 'Mark done', to: 'COMPLETED' },
+  };
+  const ORDER_FILTERS_FULL = ['ALL', 'PENDING', 'CONFIRMED', 'PREPARING', 'COMPLETED', 'CANCELLED'];
+  const ORDER_FILTERS_SIMPLE = ['ALL', 'PENDING', 'COMPLETED', 'CANCELLED'];
+  const ORDER_ACTIVE = new Set(['PENDING', 'CONFIRMED', 'PREPARING']);
+  const CARD_LINES_SHOWN = 3;
+  const VIEW_KEY = 'servora.orderView';
 
   // --- session storage (cleared when the tab closes; the staff JWT is short-lived anyway) ---
   function saveAuth() {
@@ -57,6 +94,14 @@
   // --- formatting ---
   function todayIn(timeZone) {
     return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  }
+  /** The restaurant's current local wall-clock time as 'YYYY-MM-DD HH:mm:ss', like stored bookings. */
+  function nowLocal(timeZone) {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+    }).formatToParts(new Date());
+    const get = (type) => parts.find((p) => p.type === type).value;
+    return `${get('year')}-${get('month')}-${get('day')} ${get('hour')}:${get('minute')}:${get('second')}`;
   }
   function formatTime(hhmmss) {
     const [h, m] = String(hhmmss).split(':').map(Number);
@@ -130,6 +175,44 @@
   }
 
   // --- data ---
+  // --- status changes (staff only; the server checks every transition) ---
+  async function changeStatus(path, body, button) {
+    if (button) button.disabled = true;
+    try {
+      await api(path, { method: 'POST', body: body ? JSON.stringify(body) : undefined });
+      showError('');
+    } catch (err) {
+      if (err instanceof SessionExpired) return signOut('Your session expired. Please sign in again.');
+      showError(err.message);
+    }
+    await refresh();
+  }
+
+  function actionButton(label, className, onClick) {
+    const button = el('button', { text: label, className, attrs: { type: 'button' } });
+    button.addEventListener('click', () => onClick(button));
+    return button;
+  }
+
+  function reservationActions(r) {
+    const base = `/restaurants/${state.restaurantId}/reservations/${r.id}`;
+    const buttons = [];
+    if (r.status === 'PENDING') {
+      buttons.push(actionButton('Confirm', 'btn-small', (b) => changeStatus(`${base}/status`, { status: 'CONFIRMED' }, b)));
+    }
+    if (r.status === 'CONFIRMED') {
+      const started = `${r.date} ${r.time}` <= nowLocal(state.restaurant.timezone);
+      buttons.push(actionButton('Completed', 'btn-small', (b) => changeStatus(`${base}/status`, { status: 'COMPLETED' }, b)));
+      const noShow = actionButton('No-show', 'btn-small', (b) => changeStatus(`${base}/status`, { status: 'NO_SHOW' }, b));
+      if (!started) {
+        noShow.disabled = true;
+        noShow.title = 'Available once the booking time has passed';
+      }
+      buttons.push(noShow);
+    }
+    return buttons.length ? el('div', { className: 'row-actions' }, buttons) : '';
+  }
+
   async function loadReservations() {
     const { reservations } = await api(`/restaurants/${state.restaurantId}/reservations?date=${state.date}`);
     const rows = reservations.map((r) =>
@@ -141,6 +224,7 @@
         td(r.tables.join(', ')),
         td(pill(r.status)),
         td(r.specialRequests, 'wrap'),
+        td(reservationActions(r)),
       ])
     );
     fillTable('reservations-body', 'reservations-empty', rows);
@@ -163,22 +247,256 @@
     fillTable('messages-body', 'messages-empty', rows);
   }
 
+  // --- orders ---
+  const shortId = (id) => `#${id.slice(0, 6).toUpperCase()}`;
+  const isFullFlow = () => Boolean(state.restaurant) && state.restaurant.orderFlow === 'FULL';
+  const orderLabel = (status) => (isFullFlow() ? ORDER_LABEL_FULL : ORDER_LABEL_SIMPLE)[status] || status;
+  const nextStep = (status) => (isFullFlow() ? ORDER_NEXT_FULL : ORDER_NEXT_SIMPLE)[status];
+  const orderPill = (status) => el('span', { text: orderLabel(status), className: `pill pill-${ORDER_TONE[status] || 'neutral'}` });
+
+  /** Active orders first, oldest at the top (the one waiting longest); finished ones after, newest first. */
+  function sortOrders(list) {
+    return [...list].sort((a, b) => {
+      const aActive = ORDER_ACTIVE.has(a.status);
+      const bActive = ORDER_ACTIVE.has(b.status);
+      if (aActive !== bActive) return aActive ? -1 : 1;
+      const diff = new Date(a.createdAt) - new Date(b.createdAt);
+      return aActive ? diff : -diff;
+    });
+  }
+
+  function matchesOrder(o, query) {
+    if (!query) return true;
+    const haystack = [o.customer.name, o.customer.phone, shortId(o.id), ...o.items.map((i) => i.name)].join(' ').toLowerCase();
+    return haystack.includes(query);
+  }
+
+  function orderActions(o) {
+    const base = `/restaurants/${state.restaurantId}/orders/${o.id}`;
+    const nodes = [];
+    const next = nextStep(o.status);
+    if (next) nodes.push(actionButton(next.label, 'btn-action', (b) => changeStatus(`${base}/status`, { status: next.to }, b)));
+    if (o.status === 'PENDING' || o.status === 'CONFIRMED') {
+      nodes.push(
+        actionButton('Cancel', 'btn-link danger', (b) => {
+          if (window.confirm(`Cancel this order for ${o.customer.name || 'this guest'}?`)) changeStatus(`${base}/cancel`, null, b);
+        })
+      );
+    }
+    return nodes;
+  }
+
+  function orderCard(o) {
+    const expanded = state.expandedOrders.has(o.id);
+    const lines = expanded ? o.items : o.items.slice(0, CARD_LINES_SHOWN);
+    const meta = [formatDateTime(o.createdAt), o.tables.length ? `Table ${o.tables.join(', ')}` : null].filter(Boolean).join(' · ');
+    const children = [
+      el('div', { className: 'order-head' }, [el('strong', { text: o.customer.name || 'Guest' }), el('span', { text: shortId(o.id), className: 'muted' })]),
+      el('div', { className: 'order-meta muted' }, [el('span', { text: meta }), el('span', { text: o.customer.phone })]),
+      el(
+        'ul',
+        { className: 'order-lines' },
+        lines.map((i) => el('li', {}, [el('span', { text: `${i.quantity}× ${i.name}` }), el('span', { text: formatMoney(i.lineTotalCents), className: 'price' })]))
+      ),
+    ];
+    if (o.items.length > CARD_LINES_SHOWN) {
+      children.push(
+        actionButton(expanded ? 'Show less' : `See ${o.items.length - CARD_LINES_SHOWN} more`, 'btn-link', () => {
+          if (expanded) state.expandedOrders.delete(o.id);
+          else state.expandedOrders.add(o.id);
+          renderOrders();
+        })
+      );
+    }
+    children.push(
+      el('div', { className: 'order-foot' }, [
+        el('span', { text: formatMoney(o.totalCents), className: 'order-total' }),
+        orderPill(o.status),
+      ]),
+      el('div', { className: 'order-actions' }, orderActions(o))
+    );
+    const fresh = state.freshOrders.has(o.id) && o.status === 'PENDING';
+    return el('article', { className: `order-card order-card-${ORDER_TONE[o.status] || 'neutral'}${fresh ? ' order-card-fresh' : ''}` }, children);
+  }
+
+  function orderRow(o) {
+    return el('tr', {}, [
+      td(shortId(o.id)),
+      td(formatDateTime(o.createdAt)),
+      td(o.customer.name),
+      td(o.customer.phone),
+      td(o.items.map((i) => `${i.quantity}× ${i.name}`).join(', '), 'wrap'),
+      td(formatMoney(o.totalCents), 'num'),
+      td(orderPill(o.status)),
+      td(el('div', { className: 'row-actions' }, orderActions(o))),
+    ]);
+  }
+
+  function renderOrderFilters() {
+    const counts = { ALL: state.orders.length };
+    state.orders.forEach((o) => { counts[o.status] = (counts[o.status] || 0) + 1; });
+    // The steps the flow uses, plus any middle status that still has orders (flow switched mid-day),
+    // always in the natural order.
+    const used = isFullFlow() ? ORDER_FILTERS_FULL : ORDER_FILTERS_SIMPLE;
+    const keys = ORDER_FILTERS_FULL.filter((key) => used.includes(key) || counts[key]);
+    const chips = keys.map((key) => {
+      const chip = el(
+        'button',
+        { className: `chip${state.orderFilter === key ? ' active' : ''}`, attrs: { type: 'button', 'aria-pressed': String(state.orderFilter === key) } },
+        [document.createTextNode(key === 'ALL' ? 'All' : orderLabel(key)), el('span', { text: counts[key] || 0, className: 'count' })]
+      );
+      chip.addEventListener('click', () => {
+        state.orderFilter = key;
+        renderOrders();
+      });
+      return chip;
+    });
+    $('order-filters').replaceChildren(...chips);
+  }
+
+  function renderOrders() {
+    renderOrderFilters();
+    const query = state.orderQuery.trim().toLowerCase();
+    const shown = sortOrders(state.orders).filter((o) => (state.orderFilter === 'ALL' || o.status === state.orderFilter) && matchesOrder(o, query));
+
+    const cards = state.orderView === 'cards';
+    $('orders-cards').hidden = !cards;
+    $('orders-table').hidden = cards;
+    $('view-cards').classList.toggle('active', cards);
+    $('view-cards').setAttribute('aria-pressed', String(cards));
+    $('view-table').classList.toggle('active', !cards);
+    $('view-table').setAttribute('aria-pressed', String(!cards));
+
+    $('orders-cards').replaceChildren(...(cards ? shown.map(orderCard) : []));
+    $('orders-body').replaceChildren(...(cards ? [] : shown.map(orderRow)));
+    const empty = $('orders-empty');
+    empty.hidden = shown.length > 0;
+    empty.textContent = state.orders.length === 0 ? 'No orders for this date yet.' : 'No orders match this filter.';
+  }
+
   async function loadOrders() {
     const { orders } = await api(`/restaurants/${state.restaurantId}/orders?date=${state.date}`);
-    const rows = orders.map((o) =>
-      el('tr', {}, [
-        td(formatDateTime(o.createdAt)),
-        td(o.customer.name),
-        td(o.customer.phone),
-        td(o.items.map((i) => `${i.quantity}× ${i.name}`).join(', '), 'wrap'),
-        td(formatMoney(o.totalCents), 'num'),
-        td(pill(o.status)),
-      ])
-    );
-    fillTable('orders-body', 'orders-empty', rows);
+    state.orders = orders;
+    detectNewOrders(orders);
+    renderOrders();
     const active = orders.filter((o) => o.status !== 'CANCELLED');
     $('stat-orders').textContent = active.length;
     $('stat-revenue').textContent = formatMoney(active.reduce((sum, o) => sum + o.totalCents, 0));
+  }
+
+  // --- new-order alert ---
+  // The page polls (see REFRESH_MS), so an alert can lag by up to one refresh. A browser may
+  // throttle a tab that is hidden, so the dashboard is meant to stay open on a visible screen.
+  const BASE_TITLE = document.title;
+  const SOUND_KEY = 'servora.alertSound';
+  let audioContext = null;
+
+  function playChime() {
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      audioContext = audioContext || new Ctx();
+      if (audioContext.state === 'suspended') audioContext.resume();
+      const start = audioContext.currentTime;
+      [[880, 0], [1175, 0.2]].forEach(([frequency, delay]) => {
+        const oscillator = audioContext.createOscillator();
+        const gain = audioContext.createGain();
+        oscillator.type = 'sine';
+        oscillator.frequency.value = frequency;
+        gain.gain.setValueAtTime(0.0001, start + delay);
+        gain.gain.exponentialRampToValueAtTime(0.25, start + delay + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + delay + 0.18);
+        oscillator.connect(gain);
+        gain.connect(audioContext.destination);
+        oscillator.start(start + delay);
+        oscillator.stop(start + delay + 0.2);
+      });
+    } catch { /* sound is a convenience; never let it break the page */ }
+  }
+
+  function renderAlertBanner() {
+    const banner = $('new-order-banner');
+    const count = state.freshOrders.size;
+    banner.hidden = count === 0;
+    document.title = count > 0 ? `(${count}) New order · ${BASE_TITLE}` : BASE_TITLE;
+    if (count === 0) return;
+    const names = state.orders
+      .filter((o) => state.freshOrders.has(o.id))
+      .map((o) => o.customer.name || 'Guest')
+      .slice(0, 3)
+      .join(', ');
+    banner.textContent = `${count} new order${count === 1 ? '' : 's'}: ${names}. Tap to view.`;
+  }
+
+  function acknowledgeNewOrders() {
+    state.freshOrders.clear();
+    renderAlertBanner();
+    renderOrders();
+  }
+
+  /**
+   * Called with each refresh of the selected date's orders. The first load for a date only records
+   * what is already there (so opening the page never alerts), and only orders that arrive after
+   * that, and are still New, count as new.
+   */
+  function detectNewOrders(orders) {
+    if (state.alertDate !== state.date) {
+      state.alertDate = state.date;
+      state.knownOrderIds = new Set(orders.map((o) => o.id));
+      state.freshOrders.clear();
+      renderAlertBanner();
+      return;
+    }
+    const arrivals = orders.filter((o) => !state.knownOrderIds.has(o.id) && o.status === 'PENDING');
+    orders.forEach((o) => state.knownOrderIds.add(o.id));
+    // An order that is no longer New (someone dealt with it) stops being "fresh".
+    state.freshOrders.forEach((id) => {
+      const order = orders.find((o) => o.id === id);
+      if (!order || order.status !== 'PENDING') state.freshOrders.delete(id);
+    });
+    arrivals.forEach((o) => state.freshOrders.add(o.id));
+    renderAlertBanner();
+    if (arrivals.length > 0 && state.alertSound) playChime();
+  }
+
+  function setAlertSound(on, { announce } = {}) {
+    state.alertSound = on;
+    try { localStorage.setItem(SOUND_KEY, on ? '1' : '0'); } catch { /* ignore */ }
+    const button = $('alert-toggle');
+    button.textContent = on ? 'Sound: on' : 'Sound: off';
+    button.setAttribute('aria-pressed', String(on));
+    if (on && announce) playChime(); // also proves it works, and satisfies the browser's "user gesture" rule
+  }
+
+  /**
+   * CSV of every order on the selected date. Cells that start with = + - @ could be run as
+   * formulas by a spreadsheet, and names are typed by callers, so those are prefixed with an
+   * apostrophe. Phone numbers (digits, a leading +) are left as they are.
+   */
+  function csvCell(value) {
+    let text = String(value === null || value === undefined ? '' : value);
+    if (/^[=+\-@\t\r]/.test(text) && !/^[+\-]?[0-9][0-9 ()-]*$/.test(text)) text = `'${text}`;
+    return `"${text.replace(/"/g, '""')}"`;
+  }
+  function exportOrders() {
+    const header = ['Order', 'Placed', 'Name', 'Phone', 'Table', 'Items', 'Total (Rs)', 'Status'];
+    const rows = sortOrders(state.orders).map((o) => [
+      shortId(o.id),
+      formatDateTime(o.createdAt),
+      o.customer.name,
+      o.customer.phone,
+      o.tables.join(' '),
+      o.items.map((i) => `${i.quantity}x ${i.name}`).join('; '),
+      (o.totalCents / 100).toFixed(2),
+      orderLabel(o.status),
+    ]);
+    const csv = [header, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n');
+    const url = URL.createObjectURL(new Blob([`﻿${csv}`], { type: 'text/csv;charset=utf-8' }));
+    const link = el('a', { attrs: { href: url, download: `orders-${state.date}.csv` } });
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   async function loadCalls() {
@@ -293,6 +611,31 @@
       });
     });
   });
+
+  function setOrderView(view) {
+    state.orderView = view;
+    try { sessionStorage.setItem(VIEW_KEY, view); } catch { /* ignore */ }
+    renderOrders();
+  }
+  try {
+    const savedView = sessionStorage.getItem(VIEW_KEY);
+    if (savedView === 'cards' || savedView === 'table') state.orderView = savedView;
+  } catch { /* ignore */ }
+  $('view-cards').addEventListener('click', () => setOrderView('cards'));
+  $('view-table').addEventListener('click', () => setOrderView('table'));
+  $('order-search').addEventListener('input', () => {
+    state.orderQuery = $('order-search').value;
+    renderOrders();
+  });
+  $('export-orders').addEventListener('click', exportOrders);
+  $('alert-toggle').addEventListener('click', () => setAlertSound(!state.alertSound, { announce: true }));
+  $('new-order-banner').addEventListener('click', () => {
+    acknowledgeNewOrders();
+    document.querySelector('.tab[data-tab="orders"]').click();
+  });
+  try { setAlertSound(localStorage.getItem(SOUND_KEY) === '1'); } catch { setAlertSound(false); }
+  // After a reload the browser keeps sound locked until the page is touched once.
+  document.addEventListener('click', () => { if (state.alertSound && audioContext && audioContext.state === 'suspended') audioContext.resume(); }, { once: true });
 
   $('date-input').addEventListener('change', () => {
     if ($('date-input').value) {

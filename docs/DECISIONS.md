@@ -180,3 +180,49 @@ committed to. A separate sender can be added later without touching the booking 
 (`message_show_table`), because tables are often re-arranged during service. A booking made
 inside the reminder window gets only the confirmation. A cancellation drops the waiting reminder
 but drafts no cancellation text.
+
+## Staff status changes are separate staff-only endpoints with a conditional update
+
+**Decision**: moving an order along the kitchen flow, or marking a booking completed / no-show,
+goes through `POST .../orders/:id/status` and `POST .../reservations/:id/status`. They are
+staff-only (an AI session cannot advance an order), cancelling keeps its own endpoint, and each
+change is written to `audit_logs`.
+
+**Why**: the state machine in `stateTransitionService` existed from the start but nothing used it
+beyond cancelling, so every order stayed `PENDING` forever. The change is applied with
+`WHERE status = <the status just read>`, so two staff acting on the same order cannot overwrite
+each other; the loser gets a 409 telling them to refresh. Asking for the status an order already
+has is a no-op, so a double tap is harmless. A no-show can only be recorded after the booking's
+start time, so the no-show figure cannot be inflated by a stray tap. These endpoints have their
+own, looser rate limit (300 per 15 minutes), because a busy service needs several taps per order.
+
+**Dashboard**: orders can be shown as cards (kitchen view) or a table, filtered by status with
+counts, searched, and exported to CSV. Active orders are listed first, oldest first. The UI labels
+are New / Accepted / Cooking / Completed / Cancelled; the API values are unchanged. "Payment
+status" and "takeaway / dine-in" are deliberately not shown: the system has no payments and does
+not record an order type.
+
+## Two order flows per restaurant: SIMPLE (default) and FULL
+
+**Decision**: `restaurants.order_flow` is `SIMPLE` (New → Done) or `FULL` (New → Accepted →
+Cooking → Completed). New restaurants get `SIMPLE`. The full flow stays complete in the backend
+(`stateTransitionService`) and in the dashboard (`ORDER_NEXT_FULL`, `ORDER_LABEL_FULL`), selected
+per restaurant, instead of being commented out.
+
+**Why**: most small kitchens will not tap "accepted" and "cooking" on every order, and an order
+that nobody updates just sits at New. One tap to finish is realistic; the extra steps are for
+restaurants with a separate kitchen that wants them. A setting keeps both working and tested, where
+commented-out code would rot and need editing to switch back on. The stored statuses are the same
+in both flows; the flow only decides which changes are allowed, so an order already moved on under
+`FULL` can still be finished after a restaurant switches to `SIMPLE`.
+
+**New-order alert**: the dashboard shows a banner, a count in the page title and a pulsing card when
+an order arrives after the page was opened (opening the page, or changing the date, never alerts),
+with an optional chime (off by default; browsers only allow sound after the page has been touched).
+It works by polling, so it can lag by up to one refresh (15 s), and a hidden browser tab may be
+throttled, so the dashboard is meant to stay open on a visible screen. There is no push
+notification and no sound when the page is closed.
+
+**Not built**: a kitchen-only login with a stripped-down screen (the roles exist in the database
+but the dashboard does not yet limit what each role sees), printed kitchen tickets, and a setting
+endpoint for `order_flow` (set it in the database, like the other restaurant settings).

@@ -3,9 +3,13 @@ const controller = require('../controllers/reservationController');
 const { validate, validateQuery } = require('../middleware/validate');
 const { validateUuidParam } = require('../middleware/validateParams');
 const { requireStaffActor } = require('../middleware/requireStaffActor');
-const { createReservationSchema, modifyReservationSchema } = require('../validators/reservationValidators');
+const {
+  createReservationSchema,
+  modifyReservationSchema,
+  reservationStatusSchema,
+} = require('../validators/reservationValidators');
 const { dashboardListQuerySchema } = require('../validators/restaurantValidators');
-const { mutationLimiter } = require('../middleware/rateLimiters');
+const { mutationLimiter, staffActionLimiter } = require('../middleware/rateLimiters');
 
 // mergeParams: true so req.params.restaurantId (captured by the parent router's path) is visible
 // here too — this router only ever gets mounted under /restaurants/:restaurantId/reservations,
@@ -21,6 +25,15 @@ router.patch(
   mutationLimiter,
   validate(modifyReservationSchema),
   controller.modifyReservation
+);
+// Recording what happened to a booking (guests came / did not): staff only.
+router.post(
+  '/:reservationId/status',
+  validateUuidParam('reservationId'),
+  requireStaffActor,
+  staffActionLimiter,
+  validate(reservationStatusSchema),
+  controller.updateReservationStatus
 );
 router.post('/:reservationId/cancel', validateUuidParam('reservationId'), mutationLimiter, controller.cancelReservation);
 

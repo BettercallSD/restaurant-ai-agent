@@ -28,16 +28,19 @@
       <div class="controls">
         <label class="date-picker">Date <input id="date-input" type="date"></label>
         <span id="live-indicator" class="live" title="Refreshes every 15 seconds">● Live</span>
+        <button id="alert-toggle" type="button" aria-pressed="false" title="Play a chime when a new order arrives">Sound: off</button>
         <button id="refresh-btn" type="button">Refresh</button>
         <button id="logout-btn" type="button">Sign out</button>
       </div>
     </header>
 
+    <button id="new-order-banner" type="button" class="alert-banner" role="status" aria-live="polite" hidden></button>
+
     <section class="stats">
       <div class="stat"><span class="stat-label">Reservations</span><span id="stat-reservations" class="stat-value">–</span></div>
       <div class="stat"><span class="stat-label">Guests</span><span id="stat-guests" class="stat-value">–</span></div>
       <div class="stat"><span class="stat-label">Orders</span><span id="stat-orders" class="stat-value">–</span></div>
-      <div class="stat"><span class="stat-label">Order revenue</span><span id="stat-revenue" class="stat-value">–</span></div>
+      <div class="stat"><span class="stat-label">Order value</span><span id="stat-revenue" class="stat-value">–</span></div>
       <div class="stat"><span class="stat-label">AI calls (recent)</span><span id="stat-calls" class="stat-value">–</span></div>
     </section>
 
@@ -51,15 +54,25 @@
     <main>
       <section id="tab-reservations" class="tab-panel">
         <table class="data">
-          <thead><tr><th>Time</th><th>Name</th><th>Phone</th><th class="num">Party</th><th>Tables</th><th>Status</th><th>Notes</th></tr></thead>
+          <thead><tr><th>Time</th><th>Name</th><th>Phone</th><th class="num">Party</th><th>Tables</th><th>Status</th><th>Notes</th><th>Actions</th></tr></thead>
           <tbody id="reservations-body"></tbody>
         </table>
         <p id="reservations-empty" class="empty" hidden>No reservations for this date yet.</p>
       </section>
 
       <section id="tab-orders" class="tab-panel" hidden>
-        <table class="data">
-          <thead><tr><th>Placed</th><th>Name</th><th>Phone</th><th>Items</th><th class="num">Total</th><th>Status</th></tr></thead>
+        <div class="toolbar">
+          <div id="order-filters" class="chips" role="group" aria-label="Filter orders by status"></div>
+          <input id="order-search" class="search" type="search" placeholder="Search name, phone or item" aria-label="Search orders" autocomplete="off">
+          <div class="segmented" role="group" aria-label="Order layout">
+            <button id="view-cards" type="button" class="seg active" aria-pressed="true">Cards</button>
+            <button id="view-table" type="button" class="seg" aria-pressed="false">Table</button>
+          </div>
+          <button id="export-orders" type="button" title="Download every order on the selected date as a CSV file">Export CSV</button>
+        </div>
+        <div id="orders-cards" class="cards"></div>
+        <table id="orders-table" class="data" hidden>
+          <thead><tr><th>Order</th><th>Placed</th><th>Name</th><th>Phone</th><th>Items</th><th class="num">Total</th><th>Status</th><th>Actions</th></tr></thead>
           <tbody id="orders-body"></tbody>
         </table>
         <p id="orders-empty" class="empty" hidden>No orders for this date yet.</p>

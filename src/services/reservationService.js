@@ -5,6 +5,7 @@ const tableRepository = require('../repositories/tableRepository');
 const tableAllocationService = require('./tableAllocationService');
 const messageDraftService = require('./messageDraftService');
 const openingHoursService = require('./openingHoursService');
+const auditLogRepository = require('../repositories/auditLogRepository');
 const { assertReservationTransition } = require('./stateTransitionService');
 const { conflict, notFound, validationError } = require('../errors/AppError');
 const { toTimestampString, addMinutes } = require('../utils/dateTime');
@@ -247,4 +248,54 @@ async function cancelReservation(restaurant, reservationId) {
   return formatReservation(updated);
 }
 
-module.exports = { createReservation, getReservation, modifyReservation, cancelReservation, buildAlternatives };
+/**
+ * Staff marking what happened to a booking: CONFIRMED (a PENDING one), COMPLETED (guests came) or
+ * NO_SHOW (they did not; only once the booking's start time has passed). Cancelling has its own
+ * endpoint. Same-status requests succeed without doing anything, and the update is conditional on
+ * the status just read (see orderService.updateOrderStatus). Once a booking is COMPLETED or
+ * NO_SHOW its waiting reminder text is retired.
+ */
+async function updateReservationStatus(restaurant, reservationId, status, actor) {
+  const existing = await reservationRepository.findByIdForRestaurant(reservationId, restaurant.id);
+  if (!existing) throw notFound('Reservation');
+  if (existing.status === status) return formatByIdWithTables(existing);
+
+  assertReservationTransition(existing.status, status);
+  if (status === 'NO_SHOW' && !openingHoursService.isInPast(restaurant, existing.date, existing.time)) {
+    throw conflict('RESERVATION_NOT_STARTED', 'A booking can only be marked no-show after its start time.');
+  }
+
+  const updated = await withTransaction(async (client) => {
+    const row = await reservationRepository.updateStatus(existing.id, restaurant.id, status, client, existing.status);
+    if (!row) return null;
+    if (status === 'COMPLETED' || status === 'NO_SHOW') {
+      await messageDraftService.dropForReservation(client, existing.id);
+    }
+    await auditLogRepository.record(
+      {
+        restaurantId: restaurant.id,
+        actorType: 'user',
+        actorId: actor.userId,
+        action: 'reservation_status_changed',
+        resourceType: 'reservation',
+        resourceId: existing.id,
+        metadata: { from: existing.status, to: status },
+      },
+      client
+    );
+    return row;
+  });
+  if (!updated) {
+    throw conflict('RESERVATION_STATUS_CHANGED', 'This booking was just changed by someone else. Refresh and try again.');
+  }
+  return formatByIdWithTables(updated);
+}
+
+module.exports = {
+  createReservation,
+  getReservation,
+  modifyReservation,
+  cancelReservation,
+  updateReservationStatus,
+  buildAlternatives,
+};

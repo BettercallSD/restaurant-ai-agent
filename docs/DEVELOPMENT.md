@@ -333,6 +333,16 @@ orchestration) are deferred until the pitch is approved.
   opt-in and reminder lead time; a staff-only `GET /restaurants/:id/messages` and a **Messages**
   dashboard tab. **Nothing is sent**: no SMS provider is connected. Nepali wording is unreviewed.
   151/151 tests passing.
+- Staff status changes and a redesigned Orders view: staff-only `POST` status endpoints for orders
+  (kitchen flow) and bookings (completed / no-show), audited, conditional updates, and a looser
+  staff-action rate limit; the order list now includes the linked booking's tables. Dashboard
+  Orders tab: cards or table, status filters with counts, search, CSV export, one-tap next-step
+  buttons; Reservations tab: Completed / No-show buttons. "Order revenue" renamed "Order value"
+  (it includes orders not yet completed). 165/165 tests passing.
+- Simple order flow and a new-order alert: `restaurants.order_flow` (`SIMPLE` default: New → Done;
+  `FULL`: the four-step kitchen flow, kept complete and selectable per restaurant). Dashboard:
+  one "Mark done" button in simple mode, filter chips that follow the flow, and a new-order alert
+  (banner, page-title count, pulsing card, optional chime). 174/174 tests passing.
 
 ## Current task
 Pitch. Building the paid pieces (telephony, STT/TTS, LLM orchestration) waits on approval.

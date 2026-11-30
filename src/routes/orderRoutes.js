@@ -3,9 +3,9 @@ const controller = require('../controllers/orderController');
 const { validate, validateQuery } = require('../middleware/validate');
 const { validateUuidParam } = require('../middleware/validateParams');
 const { requireStaffActor } = require('../middleware/requireStaffActor');
-const { createOrderSchema, modifyOrderSchema } = require('../validators/orderValidators');
+const { createOrderSchema, modifyOrderSchema, orderStatusSchema } = require('../validators/orderValidators');
 const { dashboardListQuerySchema } = require('../validators/restaurantValidators');
-const { mutationLimiter } = require('../middleware/rateLimiters');
+const { mutationLimiter, staffActionLimiter } = require('../middleware/rateLimiters');
 
 const router = express.Router({ mergeParams: true });
 
@@ -18,6 +18,16 @@ router.patch(
   mutationLimiter,
   validate(modifyOrderSchema),
   controller.modifyOrder
+);
+// Kitchen flow (accept, start cooking, complete): staff only, an AI session never moves an order
+// along on its own.
+router.post(
+  '/:orderId/status',
+  validateUuidParam('orderId'),
+  requireStaffActor,
+  staffActionLimiter,
+  validate(orderStatusSchema),
+  controller.updateOrderStatus
 );
 router.post('/:orderId/cancel', validateUuidParam('orderId'), mutationLimiter, controller.cancelOrder);
 

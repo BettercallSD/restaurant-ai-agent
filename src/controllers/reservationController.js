@@ -49,9 +49,26 @@ const cancelReservation = asyncHandler(async (req, res) => {
   res.json({ success: true, reservation });
 });
 
+const updateReservationStatus = asyncHandler(async (req, res) => {
+  const reservation = await reservationService.updateReservationStatus(
+    req.restaurant,
+    req.params.reservationId,
+    req.body.status,
+    req.actor
+  );
+  res.json({ success: true, reservation });
+});
+
 const listReservations = asyncHandler(async (req, res) => {
   const reservations = await reservationRepository.listForDashboard(req.restaurant.id, { date: req.query.date });
   res.json({ success: true, reservations });
 });
 
-module.exports = { createReservation, getReservation, modifyReservation, cancelReservation, listReservations };
+module.exports = {
+  createReservation,
+  getReservation,
+  modifyReservation,
+  cancelReservation,
+  updateReservationStatus,
+  listReservations,
+};

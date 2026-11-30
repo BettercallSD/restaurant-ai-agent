@@ -39,6 +39,11 @@ const cancelOrder = asyncHandler(async (req, res) => {
   res.json({ success: true, order });
 });
 
+const updateOrderStatus = asyncHandler(async (req, res) => {
+  const order = await orderService.updateOrderStatus(req.restaurant, req.params.orderId, req.body.status, req.actor);
+  res.json({ success: true, order });
+});
+
 const listOrders = asyncHandler(async (req, res) => {
   const orders = await orderRepository.listForDashboard(req.restaurant.id, req.restaurant.timezone, {
     date: req.query.date,
@@ -46,4 +51,4 @@ const listOrders = asyncHandler(async (req, res) => {
   res.json({ success: true, orders });
 });
 
-module.exports = { createOrder, getOrder, modifyOrder, cancelOrder, listOrders };
+module.exports = { createOrder, getOrder, modifyOrder, cancelOrder, updateOrderStatus, listOrders };

@@ -4,6 +4,7 @@ const customerRepository = require('../repositories/customerRepository');
 const reservationRepository = require('../repositories/reservationRepository');
 const menuRepository = require('../repositories/menuRepository');
 const { buildOrderLines } = require('./pricingService');
+const auditLogRepository = require('../repositories/auditLogRepository');
 const { assertOrderTransition } = require('./stateTransitionService');
 const { conflict, notFound } = require('../errors/AppError');
 const { isUniqueViolation } = require('../utils/pgErrors');
@@ -146,4 +147,41 @@ async function cancelOrder(restaurant, orderId) {
   return withItems(updated);
 }
 
-module.exports = { createOrder, getOrder, modifyOrder, cancelOrder };
+/**
+ * Staff moving an order along the restaurant's flow (restaurants.order_flow): FULL is
+ * PENDING -> CONFIRMED -> PREPARING -> COMPLETED, SIMPLE is PENDING -> COMPLETED (cancelling has
+ * its own endpoint). Asking for the status the order is already in succeeds
+ * without doing anything, so a double-tap on a button is harmless. The update is conditional on
+ * the status that was just read, so if someone else changed the order in between, this fails with
+ * a 409 instead of overwriting their change.
+ */
+async function updateOrderStatus(restaurant, orderId, status, actor) {
+  const existing = await orderRepository.findByIdForRestaurant(orderId, restaurant.id);
+  if (!existing) throw notFound('Order');
+  if (existing.status === status) return withItems(existing);
+
+  assertOrderTransition(existing.status, status, restaurant.orderFlow);
+  const updated = await withTransaction(async (client) => {
+    const row = await orderRepository.updateStatus(existing.id, restaurant.id, status, client, existing.status);
+    if (!row) return null;
+    await auditLogRepository.record(
+      {
+        restaurantId: restaurant.id,
+        actorType: 'user',
+        actorId: actor.userId,
+        action: 'order_status_changed',
+        resourceType: 'order',
+        resourceId: existing.id,
+        metadata: { from: existing.status, to: status },
+      },
+      client
+    );
+    return row;
+  });
+  if (!updated) {
+    throw conflict('ORDER_STATUS_CHANGED', 'This order was just changed by someone else. Refresh and try again.');
+  }
+  return withItems(updated);
+}
+
+module.exports = { createOrder, getOrder, modifyOrder, cancelOrder, updateOrderStatus };
