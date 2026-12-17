@@ -1,6 +1,6 @@
 const { z } = require('zod');
 const { dateStr } = require('./common');
-const { normalizePhone } = require('../services/phoneNumber');
+const { checkPhone } = require('../services/phoneNumber');
 const { NOTICE_KINDS } = require('../services/messageTemplates');
 
 const STATUSES = ['READY', 'SENDING', 'SENT', 'FAILED', 'SUPERSEDED'];
@@ -24,8 +24,6 @@ const messageCountsQuerySchema = z.object({
   channel: z.enum(['SMS', 'VOICE']).optional(),
 });
 
-const MANUAL_PHONE_HELP = 'enter a Nepal number like 9841234567, or a full number starting with +';
-
 const quickNoticeSchema = z.object({
   phone: z
     .string()
@@ -33,9 +31,12 @@ const quickNoticeSchema = z.object({
     .min(1, 'phone is required')
     .max(30, 'phone is too long')
     .transform((value, ctx) => {
-      const normalized = normalizePhone(value);
-      if (!normalized) ctx.addIssue({ code: z.ZodIssueCode.custom, message: MANUAL_PHONE_HELP });
-      return normalized;
+      const result = checkPhone(value);
+      if (result.error) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: result.error });
+        return z.NEVER;
+      }
+      return result.phone;
     }),
   name: z.string().trim().max(60).optional(),
   kind: z.enum(NOTICE_KINDS),

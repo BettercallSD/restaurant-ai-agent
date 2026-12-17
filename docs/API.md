@@ -124,7 +124,8 @@ can involve several tool calls). Every call is logged to `ai_actions`, success o
   customer (sent by hand from the restaurant's own phone; nothing is sent by the server). Body:
   `{ phone, name?, kind: DISPATCHED|DELAYED, minutes (1-240, whole), amount? (whole rupees, DISPATCHED only) }`.
   `phone` is a Nepal mobile (`9841234567`), a landline (`01-4123456`) or a full `+...` number, stored
-  as `+977...`. → `201 { success, message }` with `manual: true`, `status: READY`, `reservationId: null`.
+  as `+977...`. Without a country code it may not exceed 10 digits; with `+977` the rest must be 10
+  digits (mobile) or 8 (landline). A bad number is a `400` whose message says what is wrong. → `201 { success, message }` with `manual: true`, `status: READY`, `reservationId: null`.
   Rate-limited like the other staff actions.
 - `POST /restaurants/:restaurantId/messages/:messageId/mark-sent` — staff only. `{ via: SMS|WHATSAPP|CALL|OTHER }`.
   Records that staff handed a waiting quick notice off (READY → SENT with `sentAt` and `sentVia`).

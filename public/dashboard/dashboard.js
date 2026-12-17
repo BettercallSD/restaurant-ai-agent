@@ -445,28 +445,68 @@
     $('notify-error').hidden = !message;
   }
 
+  /**
+   * The same phone rules the server applies (src/services/phoneNumber.js), so a mistake is caught
+   * here before anything is sent. Without a country code a number is a Nepal number and may not
+   * have more than 10 digits. The server checks again; this is only the quick, friendly version.
+   * Returns a message, or '' when the number is fine.
+   */
+  function phoneProblem(value) {
+    const stripped = String(value || '').replace(/[\s\-.()]/g, '');
+    if (!stripped) return "Enter the customer's phone number.";
+    if (!/^\+?\d+$/.test(stripped)) return 'Use digits only: enter a Nepal number like 9841234567, or a full number starting with +.';
+    let digits;
+    if (stripped.startsWith('+')) digits = stripped.slice(1);
+    else if (stripped.startsWith('00')) digits = stripped.slice(2);
+    else if (stripped.startsWith('977') && stripped.length > 10) digits = stripped;
+    else {
+      const n = stripped.length;
+      if (n > 10) return `That is ${n} digits. Without +977 a Nepal number has at most 10 digits (like 9841234567). If it includes the country code, start it with +977.`;
+      if (stripped.startsWith('9')) return /^9\d{9}$/.test(stripped) ? '' : `A Nepal mobile number has 10 digits (like 9841234567). This has ${n}.`;
+      if (stripped.startsWith('0')) return /^0\d{7,9}$/.test(stripped) ? '' : 'A landline starts with 0 and has 8 to 10 digits in all (like 01-4123456).';
+      return 'A Nepal number starts with 9 (mobile) or 0 (landline). For another country, start with + and the country code.';
+    }
+    if (digits.startsWith('977')) {
+      let national = digits.slice(3);
+      if (national.startsWith('0')) national = national.slice(1);
+      return /^9\d{9}$/.test(national) || /^[1-9]\d{7}$/.test(national)
+        ? ''
+        : `After +977 a Nepal number has 10 digits (mobile) or 8 (landline, without the 0). This has ${national.length}.`;
+    }
+    return digits.startsWith('0') || digits.length < 8 || digits.length > 15
+      ? 'A full international number has 8 to 15 digits after the +, and does not start with 0.'
+      : '';
+  }
+
   async function submitNotice(event) {
     event.preventDefault();
     showNoticeError('');
-    const minutes = Number($('notify-minutes').value);
-    const amountText = $('notify-amount').value.trim();
-    const body = { phone: $('notify-phone').value.trim(), kind: state.noticeKind, minutes };
-    const name = $('notify-name').value.trim();
-    if (name) body.name = name;
-    if (state.noticeKind === 'DISPATCHED' && amountText) body.amount = Number(amountText);
-    if (!body.phone) return showNoticeError('Enter the customer\'s phone number.');
-    if (!Number.isInteger(minutes) || minutes < 1) return showNoticeError('Enter the minutes as a whole number, 1 or more.');
     try {
+      const minutes = Number($('notify-minutes').value);
+      const amountText = $('notify-amount').value.trim();
+      const phoneIssue = phoneProblem($('notify-phone').value);
+      if (phoneIssue) return showNoticeError(phoneIssue);
+      if (!Number.isInteger(minutes) || minutes < 1 || minutes > 240) return showNoticeError('Enter the minutes as a whole number from 1 to 240.');
+      const amount = amountText ? Number(amountText) : undefined;
+      if (amount !== undefined && (!Number.isInteger(amount) || amount < 1)) return showNoticeError('Enter the total as a whole number of rupees, or leave it empty.');
+
+      const body = { phone: $('notify-phone').value.trim(), kind: state.noticeKind, minutes };
+      const name = $('notify-name').value.trim();
+      if (name) body.name = name;
+      if (state.noticeKind === 'DISPATCHED' && amount !== undefined) body.amount = amount;
+
       await api(`/restaurants/${state.restaurantId}/messages/quick`, { method: 'POST', body: JSON.stringify(body) });
+      $('notify-phone').value = '';
+      $('notify-name').value = '';
+      $('notify-amount').value = '';
+      $('notify-phone').focus();
+      await refresh();
     } catch (err) {
+      // A session that ran out is handled like everywhere else; anything else is shown in the form
+      // so the staff member can fix it and try again, never a silent failure.
       if (err instanceof SessionExpired) return signOut('Your session expired. Please sign in again.');
-      return showNoticeError(err.message);
+      showNoticeError(err && err.message ? err.message : 'Something went wrong. Please try again.');
     }
-    $('notify-phone').value = '';
-    $('notify-name').value = '';
-    $('notify-amount').value = '';
-    $('notify-phone').focus();
-    await refresh();
   }
 
   // --- orders ---
@@ -1072,6 +1112,14 @@
   });
   $('export-orders').addEventListener('click', exportOrders);
   $('notify-form').addEventListener('submit', submitNotice);
+  // While typing, warn as soon as the number can't be right (for example 11 digits with no +977),
+  // but stay quiet about a number that is just not finished yet.
+  $('notify-phone').addEventListener('input', () => {
+    const value = $('notify-phone').value;
+    const stripped = value.replace(/[\s\-.()]/g, '');
+    const tooLong = !stripped.startsWith('+') && !stripped.startsWith('00') && !(stripped.startsWith('977') && stripped.length > 10) && stripped.length > 10;
+    showNoticeError(tooLong || /[^\d+\s\-.()]/.test(value) ? phoneProblem(value) : '');
+  });
   document.querySelectorAll('#notify-kind .seg').forEach((b) => b.addEventListener('click', () => setNoticeKind(b.dataset.kind)));
   setNoticeKind('DISPATCHED');
   $('alert-toggle').addEventListener('click', () => setAlertSound(!state.alertSound, { announce: true }));

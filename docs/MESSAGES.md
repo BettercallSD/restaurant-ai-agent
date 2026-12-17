@@ -69,7 +69,12 @@ covers that without any provider or integration:
 
 1. Staff pick **Dispatched** or **Running late**, type the customer's phone number (a Nepal mobile like
    `9841234567`, a landline like `01-4123456`, or a full `+...` number), the minutes, and optionally the
-   name and the total in rupees. A Running late notice never mentions money.
+   name and the total in rupees. **Without a country code a number may not have more than 10 digits**
+   (a mobile is exactly 10, starting with 9; a landline starts with 0). With `+977` the part after it
+   must be 10 digits (mobile) or 8 (landline). The form warns while typing, refuses on submit, and the
+   server checks again, each with a message saying what is wrong and what to do (for example "That is
+   11 digits. Without +977 a Nepal number has at most 10 digits... If it includes the country code,
+   start it with +977."). A Running late notice never mentions money.
 2. The server writes the message in the restaurant's language
    (`नमस्ते, Himalayan Bites बाट तपाईंको order पठाइसकिएको छ र लगभग 40 मिनेटमा पुग्नेछ। कुल रकम रु 2,400।`)
    and stores it as a **Ready to send** notice.

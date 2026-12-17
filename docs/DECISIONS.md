@@ -349,4 +349,4 @@ The dashboard must stay open on a visible screen.
 - A quick notice belongs to no booking (`reservation_id` is nullable, but only when `manual`), so the
   automatic sender can never pick one up. Staff can discard one written by mistake.
 - The server writes the wording (so it is reviewable and testable); staff type only the phone number,
-  minutes and optional amount. 297/297 tests passing.
+  minutes and optional amount. 321/321 tests passing.

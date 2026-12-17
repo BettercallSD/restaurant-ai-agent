@@ -371,7 +371,7 @@ orchestration) are deferred until the pitch is approved.
 - Quick notify (a Notify tab for delivery notices, handed off by hand from the restaurant's own phone
   through sms: / WhatsApp / tel: links) and the staff endpoints behind it: `POST .../messages/quick`,
   `.../messages/:id/mark-sent`, `.../messages/:id/discard`. Migration `1767225614000_quick-notices.js`.
-  297/297 tests passing; see `MESSAGES.md`.
+  321/321 tests passing; see `MESSAGES.md`.
 
 ## Current task
 Pitch. Building the paid pieces (telephony, STT/TTS, LLM orchestration) waits on approval.

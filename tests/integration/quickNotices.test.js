@@ -64,6 +64,9 @@ describe('writing a quick notice', () => {
   });
 
   test.each([
+    ['an 11-digit number with no +977', { phone: '98412345678' }],
+    ['a 0 and a mobile (11 digits)', { phone: '09841234567' }],
+    ['a +977 number that is too long', { phone: '+97798412345678' }],
     ['a bad phone', { phone: 'abc' }],
     ['a too-short phone', { phone: '12345' }],
     ['zero minutes', { minutes: 0 }],
@@ -80,6 +83,20 @@ describe('writing a quick notice', () => {
     const res = await create({ ...dispatched(), ...patch });
     expect(res.status).toBe(400);
     expect((await messageDraftRepository.countByStatus(restaurant.id)).counts.READY).toBe(before);
+  });
+
+  test('a number that is too long is refused with a message that says what to do', async () => {
+    const res = await create(dispatched({ phone: '98412345678' }));
+    expect(res.status).toBe(400);
+    expect(res.body.error.message).toMatch(/11 digits/);
+    expect(res.body.error.message).toMatch(/at most 10 digits/);
+    expect(res.body.error.message).toContain('+977');
+  });
+
+  test('the same number is accepted once +977 is written', async () => {
+    const res = await create(dispatched({ phone: '+977 9841234567' }));
+    expect(res.status).toBe(201);
+    expect(res.body.message.toPhone).toBe('+9779841234567');
   });
 
   test('ignores fields a client should not set', async () => {
