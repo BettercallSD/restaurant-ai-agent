@@ -121,7 +121,7 @@
     CONFIRMED: 'ok', COMPLETED: 'ok', SUCCESS: 'ok',
     PENDING: 'warn', PREPARING: 'warn', ACTIVE: 'warn',
     CANCELLED: 'bad', NO_SHOW: 'bad', ABANDONED: 'bad', FAILURE: 'bad',
-    READY: 'warn', SENT: 'ok', FAILED: 'bad',
+    READY: 'warn', SENDING: 'warn', SENT: 'ok', FAILED: 'bad',
   };
 
   // --- DOM helpers (all user/customer text goes through textContent, never innerHTML) ---
@@ -233,15 +233,24 @@
     $('stat-guests').textContent = active.reduce((sum, r) => sum + r.partySize, 0);
   }
 
+  /** The text or call script, plus the last provider error and attempt count once something has been tried. */
+  function messageCell(m) {
+    const parts = [el('div', { text: m.body })];
+    if (m.attempts > 0) parts.push(el('div', { className: 'muted', text: `Attempts: ${m.attempts}` }));
+    if (m.lastError) parts.push(el('div', { className: 'muted', text: `Last error: ${m.lastError}` }));
+    return el('div', {}, parts);
+  }
+
   async function loadMessages() {
     const { messages } = await api(`/restaurants/${state.restaurantId}/messages?date=${state.date}`);
     const rows = messages.map((m) =>
       el('tr', {}, [
         td(`${m.sendAt.slice(0, 10)} ${formatTime(m.sendAt.slice(11))}`),
+        td(m.channel === 'VOICE' ? 'Call' : 'Text'),
         td(m.kind === 'CONFIRMATION' ? 'Confirmation' : 'Reminder'),
         td(m.toPhone),
         td(pill(m.status)),
-        td(m.body, 'wrap'),
+        td(messageCell(m), 'wrap'),
       ])
     );
     fillTable('messages-body', 'messages-empty', rows);

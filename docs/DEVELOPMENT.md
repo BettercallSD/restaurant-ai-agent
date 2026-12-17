@@ -343,6 +343,13 @@ orchestration) are deferred until the pitch is approved.
   `FULL`: the four-step kitchen flow, kept complete and selectable per restaurant). Dashboard:
   one "Mark done" button in simple mode, filter chips that follow the flow, and a new-order alert
   (banner, page-title count, pulsing card, optional chime). 174/174 tests passing.
+- Automated confirmation calls for table bookings (`docs/MESSAGES.md`, `docs/VOICE_SCRIPTS.md`): a
+  `VOICE` draft next to the text when a restaurant opts in (`confirmation_call_enabled`): information
+  only (no price, no keypad), Nepali from clips (`nepaliSpeech.js`) or plain English, within an
+  08:00 to 20:00 calling window, following the booking. A provider-agnostic dispatcher
+  (`notificationDispatcher.js`) with at-most-once hand-off, retries and a worker-died guarantee,
+  exercised with a fake provider. **No call is placed**: no provider, no scheduler. Nepali wording
+  unreviewed. Messages tab shows a Channel column. 230/230 tests passing.
 
 ## Current task
 Pitch. Building the paid pieces (telephony, STT/TTS, LLM orchestration) waits on approval.

@@ -226,3 +226,34 @@ notification and no sound when the page is closed.
 **Not built**: a kitchen-only login with a stripped-down screen (the roles exist in the database
 but the dashboard does not yet limit what each role sees), printed kitchen tickets, and a setting
 endpoint for `order_flow` (set it in the database, like the other restaurant settings).
+
+## Confirmation calls: information only, Nepali clips, a provider seam, at-most-once
+
+**Decision**: a table booking can also get an automated confirmation call, drafted in the same
+outbox as the text (`message_drafts`, channel `VOICE`). It only gives information: no price, no
+keypad question, no guest name. Nepali is the main language; English is a plain sentence for
+restaurants that ask for it. Off by default per restaurant.
+
+**Why information only**: the hard part of Nepali on the phone is understanding the caller, and no
+speech engine we tested is reliable for it. A call that only speaks, with no replies to interpret,
+avoids that. Prices are left out of table calls because they do not belong in a booking
+confirmation. A keypad question (for example cash on delivery or online payment, for home orders)
+is a later, separate step and is not built.
+
+**Why clips**: each call is stored as a script (`body`) and as ordered clips (`segments`: fixed
+phrases, numbers 0 to 59, the restaurant's name). A text-to-speech voice reads `body`; a recorded
+voice plays one clip per segment. Nepali numbers are all distinct words, so recorded numbers need a
+clip each, and a synthetic Nepali voice may misread times and numbers; keeping both options open
+avoids committing before a listening test. The clip list is generated from the code
+(`npm run voice:checklist`, `docs/VOICE_SCRIPTS.md`).
+
+**Why a dispatcher seam with no provider**: the phone route in Nepal (a carrier, a number, the rules
+for automated calls) is unresolved. `notificationDispatcher.js` defines what a provider must
+provide and enforces the safety rules (a draft is handed over at most once, a provider that throws
+is not retried because a call may already have been placed, calls only in the 08:00 to 20:00
+window, nothing for inactive bookings), so adding a provider later means writing an adapter only.
+The same outbox serves text, so another kind of business can reuse it by raising its own events.
+
+**Not built**: a real provider, a scheduler that runs the dispatcher, keypad replies, reminder
+calls, calls for orders or deliveries, per-restaurant calling windows, and the recorded clips
+themselves. All Nepali wording is unreviewed by a native speaker.

@@ -1,6 +1,6 @@
 # Confirmation and reminder messages (drafts)
 
-**Status: drafts only. Nothing is sent.** There is no SMS provider wired in. Each booking produces
+**Status: drafts only. Nothing is sent and no call is placed.** There is no SMS or phone provider wired in. Each booking produces
 the exact text a sender would deliver, stored as `READY` in `message_drafts` and visible to staff
 in the dashboard's **Messages** tab and at `GET /restaurants/:id/messages`. Switching on real
 delivery later means adding a sender that reads `READY` rows whose `send_at` has passed and sets
@@ -21,6 +21,45 @@ them to `SENT` or `FAILED`. The drafting side does not change.
   succeed or fail together. A retry with the same idempotency key creates no second set.
 - Orders do not produce messages.
 
+## Confirmation calls (table bookings)
+
+A restaurant can also have an automated **confirmation call** for each table booking, drafted next
+to the text. It is off by default (`restaurants.confirmation_call_enabled`) and, like everything
+here, only a draft: no provider is connected and no call is placed.
+
+- **What it says:** information only. The booking is confirmed (or changed), the day, the time and
+  the number of guests, then thanks. **No price** and **no keypad question**. Guest names are never
+  spoken.
+- **Language:** the restaurant's `message_language`. Nepali is the main one, built from clips (see
+  `docs/VOICE_SCRIPTS.md`); English is a plain sentence for restaurants that ask for it.
+- **Two forms of the same script:** `body` is the script as text (for a text-to-speech voice), and
+  `segments` is the same script as ordered clips: fixed phrases, numbers 0 to 59, and the
+  restaurant's name. A recorded-voice sender plays one clip per segment.
+- **When:** now, but never at night. Calls only go out between 08:00 and 20:00 restaurant time
+  (`CALL_WINDOW_START` / `CALL_WINDOW_END`), and one that is due outside that waits for the window to
+  open. If the window would only open after the booking starts, there is no call (the text already
+  covers it). "Today" / "tomorrow" in the script are relative to the day the call is placed.
+- **Follows the booking:** changing a booking replaces the waiting call with one worded "changed";
+  cancelling, completing or a no-show retires it. A retried request creates no second call.
+
+### Plugging in a provider later
+
+`src/services/notificationDispatcher.js` is the seam. Nothing calls it today. A provider is a small
+object with a `channels` list (`'SMS'`, `'VOICE'`) and a `send(draft)` function; a scheduler would
+call `dispatchDue(provider)` every minute or so. The dispatcher guarantees a guest is never
+contacted twice by mistake:
+
+- a draft is claimed (READY to SENDING) in one atomic step before the provider is called, so two
+  workers cannot send the same one;
+- a draft whose worker died mid-call stays SENDING and is never handed out again;
+- a provider that throws is treated as "outcome unknown" and is **not** retried; only a provider
+  that returns `retryable: true` (it knows nothing was placed) is retried, after 10 minutes, up to 3
+  attempts;
+- calls are only claimed inside the calling window, and never for a booking that is no longer active.
+
+Providers must not log the phone number or the script. Delivery states: READY, SENDING, SENT,
+FAILED, SUPERSEDED.
+
 ## Per-restaurant settings (columns on `restaurants`)
 
 | column | default | effect |
@@ -28,6 +67,7 @@ them to `SENT` or `FAILED`. The drafting side does not change.
 | `message_language` | `en` | `en` or `ne`. Language of every guest-facing text. |
 | `message_show_table` | `false` | When `true`, texts include "Table T5." Off by default: tables are often re-arranged during service, so naming one can promise something the restaurant cannot keep. |
 | `reminder_lead_minutes` | `180` | 15 to 1440. |
+| `confirmation_call_enabled` | `false` | Also draft an automated confirmation call for each table booking. |
 
 There is no staff endpoint to change these yet. Set them in the database (the same way tables,
 menu and hours are set today).
@@ -59,17 +99,22 @@ a message, so a name cannot inject extra lines.
   guest sees it in the text. Delivery should include a way for them to correct it.
 - **Consent and scope.** Send only booking-related messages to the number given for that booking.
   Marketing messages need separate consent.
+- **The call scripts and every clip are unreviewed Nepali.** See `docs/VOICE_SCRIPTS.md`.
+- **A phone route is still needed.** A real call needs a carrier or provider in Nepal, and automated
+  calls may have rules of their own (ask the Nepal Telecommunications Authority and Nepal Telecom).
+  Only call numbers given for that booking, within the calling window.
 - **Privacy.** A draft stores the guest's phone number and name inside its text. It is deleted with
   its reservation (cascade). There is no retention schedule yet. Bodies are never logged.
 - **SMS provider, sender ID and prices** have not been researched or chosen.
 
 ## API
 
-`GET /restaurants/:restaurantId/messages?status=&date=` — **staff only** (an AI session token gets
+`GET /restaurants/:restaurantId/messages?status=&channel=&date=` — **staff only** (an AI session token gets
 403; the AI tool layer never sees message text). `status` is one of `READY`, `SENT`, `FAILED`,
-`SUPERSEDED`. `date` (`YYYY-MM-DD`) filters on the day a draft is *due*, not the booking date.
-Returns up to 500 drafts, soonest first:
-`{ success, messages: [{ id, reservationId, customerId, kind, channel, toPhone, language, body, sendAt, status, createdAt }] }`.
+`SUPERSEDED`, `SENDING`. `channel` is `SMS` or `VOICE`. `date` (`YYYY-MM-DD`) filters on the day a
+draft is *due*, not the booking date. Returns up to 500 drafts, soonest first:
+`{ success, messages: [{ id, reservationId, customerId, kind, channel, toPhone, language, body, segments, sendAt, status, attempts, providerRef, lastError, createdAt }] }`
+(`segments` is only set for calls).
 
 `sendAt` is a restaurant-local wall-clock time (`YYYY-MM-DD HH:mm:ss`), like reservation dates
 (see `DATABASE.md`).

@@ -128,6 +128,22 @@ Sound is on), open the page and change the date and confirm neither alerts. Then
 counts move, search, switch to Table view, Export CSV, and check that a customer named
 `=1+1` is exported as `'=1+1`.
 
+## Confirmation calls
+`tests/unit/nepaliSpeech.test.js`, `tests/unit/voiceTemplates.test.js`, the call cases in
+`tests/unit/messageDraftService.test.js` and `tests/integration/voiceConfirmations.test.js`: number
+words, clock times (including quarter past / half past / quarter to and the twelve-to-one wrap),
+days, the Nepali and English scripts (no digits, no price, injection-safe name, every clip on the
+recording list), the calling window and what "today" means when a call is deferred, no call when the
+window opens after the booking, the call following the booking (changed / cancelled / retried),
+the staff endpoint's channel filter, and the dispatcher: a call handed over once, three workers at
+once placing it once, calls outside the window or for cancelled bookings never claimed, retry with
+a delay then give up, non-retryable failures, a throwing provider not retried, and a worker that
+died leaving the draft SENDING.
+
+Manual check (browser): switch `confirmation_call_enabled` on for the restaurant, book a table, open
+the dashboard's **Messages** tab and confirm a row with channel **Call** and the Nepali script, and
+that a changed booking shows the "changed" wording. Have a Nepali speaker read the scripts.
+
 ## Message drafts
 Covered in `tests/unit/messageTemplates.test.js`, `tests/unit/messageDraftService.test.js` and
 `tests/integration/messageDrafts.test.js`: wording (English and Nepali), table opt-in, name

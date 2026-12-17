@@ -7,6 +7,7 @@ const { asyncHandler } = require('../middleware/asyncHandler');
 const listMessages = asyncHandler(async (req, res) => {
   const messages = await messageDraftRepository.listForRestaurant(req.restaurant.id, {
     status: req.query.status,
+    channel: req.query.channel,
     date: req.query.date,
   });
   res.json({ success: true, messages });

@@ -29,6 +29,7 @@ The tenant root.
 | message_language | text not null default 'en' | `en` or `ne`; language of guest texts (`MESSAGES.md`) |
 | message_show_table | boolean not null default false | name the table in guest texts |
 | reminder_lead_minutes | integer not null default 180 | 15 to 1440 |
+| confirmation_call_enabled | boolean not null default false | also draft an automated confirmation call per table booking (`MESSAGES.md`) |
 | order_flow | text not null default 'SIMPLE' | `SIMPLE` (New → Done) or `FULL` (New → Accepted → Cooking → Completed); see `DECISIONS.md` |
 
 ### `users`
@@ -133,14 +134,18 @@ Confirmation / reminder text drafts. Nothing sends them yet (`MESSAGES.md`).
 | reservation_id | uuid fk → reservations | cascade delete |
 | customer_id | uuid fk → customers | cascade delete |
 | kind | text | `CONFIRMATION` or `REMINDER` |
-| channel | text default 'SMS' | only `SMS` |
+| channel | text default 'SMS' | `SMS` or `VOICE` (an automated call) |
 | to_phone | text | the customer's number for this booking |
 | language | text | `en` or `ne` |
-| body | text | the full message text |
+| body | text | the full message text, or for a call the script as text |
+| segments | jsonb, nullable | for a call: the script as ordered clips (phrases, numbers, the restaurant name) |
+| attempts | integer default 0 | how many times a provider was handed this draft |
+| provider_ref | text, nullable | the provider's id for it once sent |
+| last_error | text, nullable | why the last attempt failed |
 | send_at | timestamp (no zone) | restaurant-local wall-clock time, like reservation dates |
-| status | text default 'READY' | `READY`, `SENT`, `FAILED`, `SUPERSEDED`; only `READY` and `SUPERSEDED` are set today |
-Unique partial index `message_drafts_one_ready_per_kind` on (reservation_id, kind) where
-status = 'READY': at most one waiting draft of each kind per reservation.
+| status | text default 'READY' | `READY`, `SENDING` (claimed, being sent), `SENT`, `FAILED`, `SUPERSEDED`; the drafting code sets READY and SUPERSEDED, the dispatcher the rest |
+Unique partial index `message_drafts_one_ready_per_kind` on (reservation_id, kind, channel) where
+status = 'READY': at most one waiting draft of each kind per channel per reservation.
 
 ### `orders`
 | column | type | notes |

@@ -17,7 +17,8 @@
     "seed:test": "cross-env DATABASE_URL=$DATABASE_URL_TEST node src/db/seed.js",
     "reset:test": "cross-env DATABASE_URL=$DATABASE_URL_TEST NODE_ENV=test node src/db/resetTestData.js",
     "test": "npm run migrate:test && npm run reset:test && npm run seed:test && cross-env DATABASE_URL=$DATABASE_URL_TEST NODE_ENV=test jest --runInBand",
-    "test:unit": "jest --runInBand --testPathPattern=unit"
+    "test:unit": "jest --runInBand --testPathPattern=unit",
+    "voice:checklist": "node scripts/voiceChecklist.js"
   },
   "dependencies": {
     "bcrypt": "^6.0.0",

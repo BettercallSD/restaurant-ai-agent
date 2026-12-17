@@ -109,10 +109,12 @@ can involve several tool calls). Every call is logged to `ai_actions`, success o
 `AI_TOOLS.md` for each tool's exact input/output shape.
 
 ## Messages (drafts) — staff only
-- `GET /restaurants/:restaurantId/messages?status=&date=` — confirmation / reminder text drafts
-  (nothing is sent; see `docs/MESSAGES.md`). An AI session token gets 403. `status` is
-  `READY|SENT|FAILED|SUPERSEDED`; `date` filters on the day a draft is due.
-  → `{ success, messages: [{ id, reservationId, customerId, kind, channel, toPhone, language, body, sendAt, status, createdAt }] }`
+- `GET /restaurants/:restaurantId/messages?status=&channel=&date=` — confirmation / reminder text
+  drafts and automated confirmation-call drafts (nothing is sent or called; see
+  `docs/MESSAGES.md`). An AI session token gets 403. `status` is
+  `READY|SENDING|SENT|FAILED|SUPERSEDED`; `channel` is `SMS|VOICE`; `date` filters on the day a draft
+  is due.
+  → `{ success, messages: [{ id, reservationId, customerId, kind, channel, toPhone, language, body, segments, sendAt, status, attempts, providerRef, lastError, createdAt }] }`
 
 ## Staff dashboard (web page)
 `GET /dashboard/` serves the staff dashboard (`public/dashboard/`), and `GET /` redirects there.
