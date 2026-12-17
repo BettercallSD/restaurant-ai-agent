@@ -299,3 +299,38 @@ In the dashboard a draft now reads "Drafted", not "Ready".
 **Questions for owners if calls come back**: call everyone, or only some guests (large parties,
 first-time guests, guests who did not react to the text)? What would they pay per call compared with
 per text?
+
+## Notifications are small toast popups (top right), and only for what needs attention
+
+**Decision**: the dashboard announces events with compact toast cards in the top-right corner: a
+coloured card with an icon, a title, a short message, "just now / 2 mins ago" and a close button,
+sliding in and out. They replace the purple banner for new orders.
+
+**Only two things pop up**:
+- **A new order** (purple): stays until dismissed; tapping it opens the Orders tab. While it is
+  open the order's card pulses and the page title shows a count. Several at once are grouped.
+- **A failed text** (red): stays until dismissed, with the guest, the error and the number of
+  attempts; several failures at once become one toast ("4 messages failed"). Tapping it opens the
+  Messages tab on the Failed list.
+
+**Deliberately quiet**: a **sent** text never pops up. It is the normal case, and a busy restaurant
+may send hundreds a day; popups for each would make staff ignore all of them. Staff's own button
+taps (accept, mark done, cancel, completed, no-show) do not pop up either: the card changing is
+the feedback (a failed action still shows an error toast). Instead, the **Messages tab shows a red
+count of failed texts**, so a problem is always visible without interrupting anyone, and the full
+Sent list is one click away.
+
+**Layout**: small cards (about 320px wide, two lines of message), stacked below the header so its
+Refresh and Sign out buttons stay clickable. A short stack: four on a computer, two on a phone. On a
+phone they stay at the top right, a little narrower; tapping a toast or swiping it right dismisses
+it. Hovering pauses a countdown bar. Each toast is announced to screen readers (errors as alerts),
+and with "reduce motion" on there are no slide animations.
+
+**How it works**: the page polls every 15 seconds, so a popup can lag the event by up to that long.
+It compares what it saw last time with what is there now, and the first load only records what
+already exists, so opening the dashboard never pops up old events. The icons are built as SVG
+elements in code and no text is ever inserted as HTML.
+
+**Not built**: browser or phone push notifications when the page is closed, live push from the
+server (it would need a persistent connection), and a per-restaurant setting for which events pop up.
+The dashboard must stay open on a visible screen.

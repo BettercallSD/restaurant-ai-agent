@@ -34,8 +34,6 @@
       </div>
     </header>
 
-    <button id="new-order-banner" type="button" class="alert-banner" role="status" aria-live="polite" hidden></button>
-
     <section class="stats">
       <div class="stat"><span class="stat-label">Reservations</span><span id="stat-reservations" class="stat-value">–</span></div>
       <div class="stat"><span class="stat-label">Guests</span><span id="stat-guests" class="stat-value">–</span></div>
@@ -48,7 +46,7 @@
       <button class="tab active" data-tab="reservations" role="tab">Reservations</button>
       <button class="tab" data-tab="orders" role="tab">Orders</button>
       <button id="tab-calls-button" class="tab" data-tab="calls" role="tab" hidden>AI Calls</button>
-      <button class="tab" data-tab="messages" role="tab">Messages</button>
+      <button id="tab-messages-button" class="tab" data-tab="messages" role="tab">Messages</button>
     </nav>
 
     <main>
@@ -105,6 +103,8 @@
     </main>
     <p id="app-error" class="error banner" role="alert" hidden></p>
   </section>
+
+  <div id="toasts" class="toasts" role="region" aria-label="Notifications"></div>
 
   <script src="dashboard.js"></script>
 </body>

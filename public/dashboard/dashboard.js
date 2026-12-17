@@ -27,6 +27,8 @@
     freshOrders: new Set(),
     alertSound: false,
     messageFilter: 'ALL',
+    knownFinishedMessages: new Set(),
+    finishedBaselineDone: false,
   };
 
   // --- orders: labels and the flow (the server enforces the same rules) ---
@@ -196,6 +198,8 @@
 
   // --- data ---
   // --- status changes (staff only; the server checks every transition) ---
+  // No success toast: in a busy service every tap would add one, and the card changing is the feedback.
+  // A failed action still gets a toast, because staff need to know it did not happen.
   async function changeStatus(path, body, button) {
     if (button) button.disabled = true;
     try {
@@ -203,7 +207,7 @@
       showError('');
     } catch (err) {
       if (err instanceof SessionExpired) return signOut('Your session expired. Please sign in again.');
-      showError(err.message);
+      showToast({ kind: 'error', icon: 'alert', title: 'Could not update', message: err.message, duration: 10000 });
     }
     await refresh();
   }
@@ -213,6 +217,7 @@
     button.addEventListener('click', () => onClick(button));
     return button;
   }
+
 
   function reservationActions(r) {
     const base = `/restaurants/${state.restaurantId}/reservations/${r.id}`;
@@ -299,6 +304,11 @@
       api(`/restaurants/${state.restaurantId}/messages?status=${filter.statuses}${channel ? `&${channel}` : ''}`),
     ]);
     renderMessageFilters(counts);
+    // A quiet, always-visible count of failures on the tab, instead of a popup for every text.
+    $('tab-messages-button').replaceChildren(
+      document.createTextNode('Messages'),
+      ...(counts.FAILED > 0 ? [el('span', { className: 'tab-badge', text: counts.FAILED, attrs: { 'aria-label': `${counts.FAILED} failed` } })] : [])
+    );
     const rows = messages.map((m) =>
       el('tr', {}, [
         td(el('div', {}, [el('strong', { text: m.guestName || 'Guest' }), el('div', { className: 'muted', text: m.toPhone })])),
@@ -337,6 +347,7 @@
     const haystack = [o.customer.name, o.customer.phone, shortId(o.id), ...o.items.map((i) => i.name)].join(' ').toLowerCase();
     return haystack.includes(query);
   }
+
 
   function orderActions(o) {
     const base = `/restaurants/${state.restaurantId}/orders/${o.id}`;
@@ -451,6 +462,150 @@
     $('stat-revenue').textContent = formatMoney(active.reduce((sum, o) => sum + o.totalCents, 0));
   }
 
+  // --- toast notifications (top right) ---
+  // Static icons, built with createElementNS so no HTML string is ever parsed.
+  const ICON_SHAPES = {
+    check: [['path', { d: 'M22 11.08V12a10 10 0 1 1-5.93-9.14' }], ['polyline', { points: '22 4 12 14.01 9 11.01' }]],
+    chat: [['path', { d: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z' }]],
+    alert: [['circle', { cx: 12, cy: 12, r: 10 }], ['line', { x1: 12, y1: 8, x2: 12, y2: 12 }], ['line', { x1: 12, y1: 16, x2: 12.01, y2: 16 }]],
+    bell: [['path', { d: 'M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9' }], ['path', { d: 'M13.73 21a2 2 0 0 1-3.46 0' }]],
+    x: [['line', { x1: 18, y1: 6, x2: 6, y2: 18 }], ['line', { x1: 6, y1: 6, x2: 18, y2: 18 }]],
+  };
+  function svgIcon(name) {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    (ICON_SHAPES[name] || []).forEach(([tag, attrs]) => {
+      const shape = document.createElementNS(ns, tag);
+      Object.entries(attrs).forEach(([k, v]) => shape.setAttribute(k, String(v)));
+      svg.appendChild(shape);
+    });
+    return svg;
+  }
+
+  // A short stack: four on a computer, two on a phone, so toasts never take over the screen.
+  const toastLimit = () => (window.matchMedia && window.matchMedia('(max-width: 760px)').matches ? 2 : 4);
+  const REDUCED_MOTION = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function relativeTime(since) {
+    const seconds = Math.max(0, Math.round((Date.now() - since) / 1000));
+    if (seconds < 10) return 'just now';
+    if (seconds < 60) return `${seconds} secs ago`;
+    const minutes = Math.round(seconds / 60);
+    return `${minutes} ${minutes === 1 ? 'min' : 'mins'} ago`;
+  }
+
+  /**
+   * kind: success | info | new | warn | error. A toast slides in, shows how long ago it happened,
+   * and goes away by itself after `duration` ms unless it is `sticky` (new orders and failures stay
+   * until someone dismisses them). Hovering pauses the countdown. `onClick` runs when the card is
+   * clicked; `onDismiss` runs once when it goes away for any reason.
+   */
+  function showToast({ kind = 'info', icon = 'chat', title, message, sticky = false, duration = 7000, onClick, onDismiss }) {
+    const region = $('toasts');
+    const created = Date.now();
+    const timeEl = el('span', { className: 'toast-time', text: 'just now' });
+    const close = el('button', { className: 'toast-close', attrs: { type: 'button', 'aria-label': 'Dismiss notification' } }, [svgIcon('x')]);
+    const node = el('div', { className: `toast toast-${kind}${onClick ? ' clickable' : ''}`, attrs: { role: kind === 'error' ? 'alert' : 'status' } }, [
+      el('span', { className: 'toast-icon' }, [svgIcon(icon)]),
+      el('div', { className: 'toast-body' }, [
+        el('div', { className: 'toast-head' }, [el('strong', { className: 'toast-title', text: title }), timeEl]),
+        el('div', { className: 'toast-message', text: message || '' }),
+      ]),
+      close,
+    ]);
+    node._created = created;
+    node._timeEl = timeEl;
+
+    let timer = null;
+    let remaining = duration;
+    let startedAt = 0;
+    let gone = false;
+    const startTimer = () => {
+      if (sticky || gone) return;
+      startedAt = Date.now();
+      timer = setTimeout(dismiss, remaining);
+    };
+    function dismiss() {
+      if (gone) return;
+      gone = true;
+      clearTimeout(timer);
+      node.classList.add('toast-leaving');
+      setTimeout(() => node.remove(), REDUCED_MOTION ? 0 : 240);
+      if (onDismiss) onDismiss();
+    }
+
+    if (!sticky) {
+      node.style.setProperty('--toast-duration', `${duration}ms`);
+      node.appendChild(el('span', { className: 'toast-progress' }));
+      node.addEventListener('mouseenter', () => {
+        clearTimeout(timer);
+        remaining = Math.max(1500, remaining - (Date.now() - startedAt));
+        node.classList.add('paused');
+      });
+      node.addEventListener('mouseleave', () => {
+        node.classList.remove('paused');
+        startTimer();
+      });
+    }
+    close.addEventListener('click', (event) => {
+      event.stopPropagation();
+      dismiss();
+    });
+
+    // On a phone, swiping a toast to the right dismisses it.
+    let startX = null;
+    let swiped = false;
+    node.addEventListener('pointerdown', (event) => {
+      if (event.pointerType === 'touch') startX = event.clientX;
+    });
+    node.addEventListener('pointermove', (event) => {
+      if (startX === null) return;
+      const dx = Math.max(0, event.clientX - startX);
+      if (dx > 10) swiped = true;
+      node.style.transform = `translateX(${dx}px)`;
+      node.style.opacity = String(Math.max(0.3, 1 - dx / 220));
+    });
+    const endSwipe = (event) => {
+      if (startX === null) return;
+      const dx = event.clientX - startX;
+      startX = null;
+      if (dx > 70) {
+        dismiss();
+      } else {
+        node.style.transform = '';
+        node.style.opacity = '';
+      }
+    };
+    node.addEventListener('pointerup', endSwipe);
+    node.addEventListener('pointercancel', endSwipe);
+
+    if (onClick) {
+      node.addEventListener('click', () => {
+        if (swiped) { swiped = false; return; }
+        onClick();
+        dismiss();
+      });
+    }
+
+    region.appendChild(node);
+    // Keep the stack short: the oldest toast makes way for a new one.
+    // Toasts that are already sliding out do not count, and each pass really removes one from the
+    // count (dismiss marks it as leaving straight away), so this always ends.
+    const stillShown = () => [...region.children].filter((n) => !n.classList.contains('toast-leaving'));
+    while (stillShown().length > toastLimit()) stillShown()[0].querySelector('.toast-close').click();
+    startTimer();
+    return { dismiss };
+  }
+
+  function updateToastTimes() {
+    document.querySelectorAll('#toasts .toast').forEach((node) => {
+      if (node._timeEl) node._timeEl.textContent = relativeTime(node._created);
+    });
+  }
+  setInterval(updateToastTimes, 10000);
+
   // --- new-order alert ---
   // The page polls (see REFRESH_MS), so an alert can lag by up to one refresh. A browser may
   // throttle a tab that is hidden, so the dashboard is meant to stay open on a visible screen.
@@ -481,24 +636,43 @@
     } catch { /* sound is a convenience; never let it break the page */ }
   }
 
-  function renderAlertBanner() {
-    const banner = $('new-order-banner');
+  /** The page title carries the number of new orders nobody has looked at yet. */
+  function renderAlertTitle() {
     const count = state.freshOrders.size;
-    banner.hidden = count === 0;
     document.title = count > 0 ? `(${count}) New order · ${BASE_TITLE}` : BASE_TITLE;
-    if (count === 0) return;
-    const names = state.orders
-      .filter((o) => state.freshOrders.has(o.id))
-      .map((o) => o.customer.name || 'Guest')
-      .slice(0, 3)
-      .join(', ');
-    banner.textContent = `${count} new order${count === 1 ? '' : 's'}: ${names}. Tap to view.`;
   }
 
-  function acknowledgeNewOrders() {
-    state.freshOrders.clear();
-    renderAlertBanner();
+  /** Someone has seen (or dismissed) the notification for these orders: stop highlighting their cards. */
+  function acknowledgeOrders(ids) {
+    ids.forEach((id) => state.freshOrders.delete(id));
+    renderAlertTitle();
     renderOrders();
+  }
+
+  function orderSummary(o) {
+    const items = o.items.map((i) => `${i.quantity}× ${i.name}`).join(', ');
+    const short = items.length > 70 ? `${items.slice(0, 67)}…` : items;
+    return `${o.customer.name || 'Guest'} · ${short} · ${formatMoney(o.totalCents)}`;
+  }
+
+  /** One persistent toast per new order (a single one if several arrive at once). */
+  function announceNewOrders(arrivals) {
+    const open = () => document.querySelector('.tab[data-tab="orders"]').click();
+    if (arrivals.length <= 3) {
+      arrivals.forEach((o) => {
+        showToast({
+          kind: 'new', icon: 'bell', title: 'New order', message: orderSummary(o), sticky: true,
+          onClick: open, onDismiss: () => acknowledgeOrders([o.id]),
+        });
+      });
+      return;
+    }
+    const ids = arrivals.map((o) => o.id);
+    showToast({
+      kind: 'new', icon: 'bell', title: `${arrivals.length} new orders`, sticky: true,
+      message: arrivals.slice(0, 3).map((o) => o.customer.name || 'Guest').join(', ') + ', …',
+      onClick: open, onDismiss: () => acknowledgeOrders(ids),
+    });
   }
 
   /**
@@ -511,7 +685,7 @@
       state.alertDate = state.date;
       state.knownOrderIds = new Set(orders.map((o) => o.id));
       state.freshOrders.clear();
-      renderAlertBanner();
+      renderAlertTitle();
       return;
     }
     const arrivals = orders.filter((o) => !state.knownOrderIds.has(o.id) && o.status === 'PENDING');
@@ -522,8 +696,51 @@
       if (!order || order.status !== 'PENDING') state.freshOrders.delete(id);
     });
     arrivals.forEach((o) => state.freshOrders.add(o.id));
-    renderAlertBanner();
-    if (arrivals.length > 0 && state.alertSound) playChime();
+    renderAlertTitle();
+    if (arrivals.length > 0) {
+      announceNewOrders(arrivals);
+      if (state.alertSound) playChime();
+    }
+  }
+
+  /**
+   * Only FAILED texts (or calls) raise a notification: a sent text is the normal case, and in a busy
+   * restaurant there could be hundreds of them, so they never pop up (the Messages tab lists them,
+   * and the tab shows a red count of failures). The first load only records what has already
+   * failed; after that, each new failure raises a toast, grouped into one when several fail together.
+   */
+  async function loadMessageEvents() {
+    const channel = callsOn() ? '' : '&channel=SMS';
+    const { messages } = await api(`/restaurants/${state.restaurantId}/messages?status=FAILED${channel}`);
+    if (!state.finishedBaselineDone) {
+      state.knownFinishedMessages = new Set(messages.map((m) => m.id));
+      state.finishedBaselineDone = true;
+      return;
+    }
+    const fresh = messages.filter((m) => !state.knownFinishedMessages.has(m.id));
+    fresh.forEach((m) => state.knownFinishedMessages.add(m.id));
+    if (fresh.length === 0) return;
+
+    const openFailed = () => {
+      state.messageFilter = 'FAILED';
+      document.querySelector('.tab[data-tab="messages"]').click();
+      loadMessages().catch((err) => showError(err.message));
+    };
+    if (fresh.length === 1) {
+      const m = fresh[0];
+      const tries = m.attempts > 0 ? ` (${m.attempts} ${m.attempts === 1 ? 'attempt' : 'attempts'})` : '';
+      showToast({
+        kind: 'error', icon: 'alert', sticky: true, onClick: openFailed,
+        title: m.channel === 'VOICE' ? 'Call failed' : 'Text failed',
+        message: `${m.guestName || 'Guest'}: ${m.lastError || 'could not be sent'}${tries}`,
+      });
+      return;
+    }
+    showToast({
+      kind: 'error', icon: 'alert', sticky: true, onClick: openFailed,
+      title: `${fresh.length} messages failed`,
+      message: `${fresh.slice(0, 3).map((m) => m.guestName || 'Guest').join(', ')}${fresh.length > 3 ? ', …' : ''}. Tap to see them.`,
+    });
   }
 
   function setAlertSound(on, { announce } = {}) {
@@ -629,6 +846,7 @@
         aiAgentOn() ? loadCalls() : null,
         aiAgentOn() ? loadCallDetail() : null,
         loadMessages(),
+        loadMessageEvents(),
       ]);
       showError('');
     } catch (err) {
@@ -648,7 +866,13 @@
 
   function signOut(message) {
     clearAuth();
-    Object.assign(state, { token: null, restaurantId: null, restaurant: null, date: null, selectedCallId: null });
+    Object.assign(state, {
+      token: null, restaurantId: null, restaurant: null, date: null, selectedCallId: null,
+      alertDate: null, knownOrderIds: new Set(), freshOrders: new Set(),
+      knownFinishedMessages: new Set(), finishedBaselineDone: false,
+    });
+    $('toasts').replaceChildren();
+    document.title = BASE_TITLE;
     showLogin(message);
   }
 
@@ -702,10 +926,6 @@
   });
   $('export-orders').addEventListener('click', exportOrders);
   $('alert-toggle').addEventListener('click', () => setAlertSound(!state.alertSound, { announce: true }));
-  $('new-order-banner').addEventListener('click', () => {
-    acknowledgeNewOrders();
-    document.querySelector('.tab[data-tab="orders"]').click();
-  });
   try { setAlertSound(localStorage.getItem(SOUND_KEY) === '1'); } catch { setAlertSound(false); }
   // After a reload the browser keeps sound locked until the page is touched once.
   document.addEventListener('click', () => { if (state.alertSound && audioContext && audioContext.state === 'suspended') audioContext.resume(); }, { once: true });

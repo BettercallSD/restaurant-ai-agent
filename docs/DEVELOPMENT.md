@@ -360,6 +360,11 @@ orchestration) are deferred until the pitch is approved.
   the guest, the booking and its status, Pending / Sent / Failed / Replaced filters with counts, all
   dates, pending first; `sent_at` added; `GET .../messages/counts`; `status` accepts a list.
   236/236 tests passing.
+- Dashboard notifications are small toast popups (top right) instead of a banner, for new orders and
+  failed texts only (sent texts and staff's own taps never pop up; the Messages tab shows a red count
+  of failures). Slide animations, a countdown bar, "2 mins ago", a close button; compact, at the top
+  right on a phone too, with swipe to dismiss. Dashboard-only change, checked manually in a browser
+  (see `TESTING.md`).
 
 ## Current task
 Pitch. Building the paid pieces (telephony, STT/TTS, LLM orchestration) waits on approval.

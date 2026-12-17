@@ -148,6 +148,21 @@ Manual check (browser): switch `confirmation_call_enabled` on for the restaurant
 the dashboard's **Messages** tab and confirm a row with channel **Call** and the Nepali script, and
 that a changed booking shows the "changed" wording. Have a Nepali speaker read the scripts.
 
+## Dashboard notifications (manual, in a browser)
+Open the dashboard on the Orders tab, then from another window: place an order through the API (or
+run `npm run demo:data`), and in pgAdmin set pending texts to SENT or FAILED
+(`UPDATE message_drafts SET status = 'FAILED', attempts = 3, last_error = 'number not reachable' ...`).
+Within 15 seconds you should see:
+- a purple **New order** toast that stays (tap it: the Orders tab opens and the card stops pulsing);
+- a red **Text failed** toast that stays, or one grouped "N messages failed" toast if several fail
+  together (tap it: the Messages tab opens on the Failed list);
+- **nothing** for texts set to SENT, however many, and nothing when you tap Mark done;
+- a red count on the Messages tab equal to the number of failed texts.
+
+Also check that opening the page or changing the date never pops anything up, that the header's
+Refresh button is never covered on a computer, that on a phone (about 390px wide) at most two toasts
+show at the top right, and that tapping or swiping a toast dismisses it.
+
 ## Message drafts
 Covered in `tests/unit/messageTemplates.test.js`, `tests/unit/messageDraftService.test.js` and
 `tests/integration/messageDrafts.test.js`: wording (English and Nepali), table opt-in, name
