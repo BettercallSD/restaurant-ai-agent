@@ -350,6 +350,16 @@ orchestration) are deferred until the pitch is approved.
   (`notificationDispatcher.js`) with at-most-once hand-off, retries and a worker-died guarantee,
   exercised with a fake provider. **No call is placed**: no provider, no scheduler. Nepali wording
   unreviewed. Messages tab shows a Channel column. 230/230 tests passing.
+- Nepali text wording changed (no guest name, "booking" in English) and the AI phone agent put on
+  hold: `restaurants.ai_agent_enabled` (default off) hides the dashboard's AI Calls tab and counter;
+  nothing removed. See `DECISIONS.md`.
+- Confirmation calls put on hold too: hidden in the Messages tab while the restaurant has them off
+  (the default); message statuses are labelled "Drafted / Sending / Sent / Failed / Replaced" so a
+  draft is never read as sent. Texts only until restaurant owners ask for calls.
+- Messages tab is now the record of who has been texted and who is pending: one row per text with
+  the guest, the booking and its status, Pending / Sent / Failed / Replaced filters with counts, all
+  dates, pending first; `sent_at` added; `GET .../messages/counts`; `status` accepts a list.
+  236/236 tests passing.
 
 ## Current task
 Pitch. Building the paid pieces (telephony, STT/TTS, LLM orchestration) waits on approval.

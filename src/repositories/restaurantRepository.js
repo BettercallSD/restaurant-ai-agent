@@ -21,13 +21,14 @@ const mapRestaurant = (row) => ({
   reminderLeadMinutes: row.reminder_lead_minutes,
   orderFlow: row.order_flow,
   confirmationCallEnabled: row.confirmation_call_enabled,
+  aiAgentEnabled: row.ai_agent_enabled,
 });
 
 async function findById(id, executor = pool) {
   const result = await executor.query(
     `SELECT id, name, slug, phone, address, timezone, opening_hours, allow_table_combination, is_active,
             message_language, message_show_table, reminder_lead_minutes, order_flow,
-            confirmation_call_enabled
+            confirmation_call_enabled, ai_agent_enabled
      FROM restaurants
      WHERE id = $1`,
     [id]
@@ -39,7 +40,7 @@ async function findBySlug(slug, executor = pool) {
   const result = await executor.query(
     `SELECT id, name, slug, phone, address, timezone, opening_hours, allow_table_combination, is_active,
             message_language, message_show_table, reminder_lead_minutes, order_flow,
-            confirmation_call_enabled
+            confirmation_call_enabled, ai_agent_enabled
      FROM restaurants
      WHERE slug = $1`,
     [slug]

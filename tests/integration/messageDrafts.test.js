@@ -118,7 +118,7 @@ describe('drafts are created with the booking', () => {
       });
       const drafts = await ready(reservation.id);
       expect(drafts.every((d) => d.language === 'ne')).toBe(true);
-      expect(drafts.find((d) => d.kind === 'CONFIRMATION').body).toContain('पक्का भयो');
+      expect(drafts.find((d) => d.kind === 'CONFIRMATION').body).toContain('booking भएको छ');
     } finally {
       await pool.query(`UPDATE restaurants SET message_language = 'en' WHERE id = $1`, [restaurant.id]);
     }
@@ -216,5 +216,72 @@ describe('GET /restaurants/:id/messages (staff outbox)', () => {
 
     const other = await staff(request(app).get(`/api/v1/restaurants/${crypto.randomUUID()}/messages`));
     expect(other.status).toBe(404);
+  });
+});
+
+describe('the outbox shows who each message is for and where it stands', () => {
+  test('each row carries the guest and the booking it belongs to', async () => {
+    const phone = uniquePhone();
+    const reservation = await book({ customerPhone: phone, customerName: 'Sharma', partySize: 3 });
+    const res = await staff(request(app).get(`${base()}/messages`)).query({ status: 'READY' });
+    const mine = res.body.messages.find((m) => m.reservationId === reservation.id && m.kind === 'CONFIRMATION');
+    expect(mine).toMatchObject({
+      guestName: 'Sharma',
+      toPhone: phone,
+      bookingDate: reservation.date,
+      partySize: 3,
+      status: 'READY',
+      sentAt: null,
+    });
+    expect(mine.bookingTime.slice(0, 5)).toBe('19:00');
+  });
+
+  test('status accepts a list, and a bad or empty one is a 400', async () => {
+    const reservation = await book();
+    await pool.query(`UPDATE message_drafts SET status = 'SENT', sent_at = now() WHERE reservation_id = $1 AND kind = 'CONFIRMATION'`, [reservation.id]);
+
+    const pendingOnly = await staff(request(app).get(`${base()}/messages`)).query({ status: 'READY,SENDING' });
+    expect(pendingOnly.status).toBe(200);
+    expect(pendingOnly.body.messages.every((m) => ['READY', 'SENDING'].includes(m.status))).toBe(true);
+    expect(pendingOnly.body.messages.some((m) => m.reservationId === reservation.id && m.kind === 'REMINDER')).toBe(true);
+
+    const sentOnly = await staff(request(app).get(`${base()}/messages`)).query({ status: 'SENT,FAILED' });
+    const sent = sentOnly.body.messages.find((m) => m.reservationId === reservation.id);
+    expect(sent).toMatchObject({ status: 'SENT', kind: 'CONFIRMATION' });
+    expect(sent.sentAt).toBeTruthy();
+
+    for (const status of ['READY,NOPE', '', ',']) {
+      expect((await staff(request(app).get(`${base()}/messages`)).query({ status })).status).toBe(400);
+    }
+  });
+
+  test('pending messages come first so a long history never hides them', async () => {
+    const reservation = await book();
+    await pool.query(`UPDATE message_drafts SET status = 'SENT', sent_at = now() WHERE reservation_id = $1 AND kind = 'CONFIRMATION'`, [reservation.id]);
+    const res = await staff(request(app).get(`${base()}/messages`));
+    const statuses = res.body.messages.map((m) => (['READY', 'SENDING'].includes(m.status) ? 'pending' : 'done'));
+    const firstDone = statuses.indexOf('done');
+    expect(firstDone).toBeGreaterThan(-1);
+    expect(statuses.slice(firstDone).includes('pending')).toBe(false); // no pending row after a finished one
+  });
+
+  test('counts by status match the database, can be limited to one channel, and are staff-only', async () => {
+    await book();
+    const res = await staff(request(app).get(`${base()}/messages/counts`));
+    expect(res.status).toBe(200);
+    const fromDb = await pool.query(`SELECT status, count(*)::int AS n FROM message_drafts WHERE restaurant_id = $1 GROUP BY status`, [restaurant.id]);
+    const expected = { READY: 0, SENDING: 0, SENT: 0, FAILED: 0, SUPERSEDED: 0 };
+    fromDb.rows.forEach((r) => { expected[r.status] = r.n; });
+    expect(res.body.counts).toEqual(expected);
+
+    const textsOnly = await staff(request(app).get(`${base()}/messages/counts`)).query({ channel: 'SMS' });
+    expect(textsOnly.status).toBe(200);
+    expect(textsOnly.body.counts.READY).toBeLessThanOrEqual(res.body.counts.READY);
+
+    expect((await staff(request(app).get(`${base()}/messages/counts`)).query({ channel: 'FAX' })).status).toBe(400);
+    expect((await request(app).get(`${base()}/messages/counts`)).status).toBe(401);
+    const session = await request(app).post(`${base()}/sessions`).send({ customerPhone: uniquePhone() });
+    const ai = await request(app).get(`${base()}/messages/counts`).set('Authorization', `Bearer ${session.body.aiToken}`);
+    expect(ai.status).toBe(403);
   });
 });

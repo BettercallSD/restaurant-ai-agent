@@ -3,7 +3,13 @@ const { pool } = require('../db/pool');
 // send_at is a restaurant-local wall-clock timestamp without time zone (see the migration), so it
 // is read back as text instead of letting `pg` turn it into a JS Date with an implicit shift.
 const COLUMNS = `id, restaurant_id, reservation_id, customer_id, kind, channel, to_phone, language, body,
-                 segments, send_at::text AS send_at, status, attempts, provider_ref, last_error, created_at`;
+                 segments, send_at::text AS send_at, status, attempts, provider_ref, last_error, sent_at, created_at`;
+// The same columns qualified with the alias `m`, for the joined outbox query.
+const COLUMNS_M = COLUMNS.split(',')
+  .map((c) => c.trim())
+  .map((col) => (col.startsWith('send_at::text') ? 'm.send_at::text AS send_at' : `m.${col}`))
+  .join(', ');
+
 // The same columns qualified with the alias `d`, for UPDATE ... RETURNING.
 const COLUMNS_D = COLUMNS.split(',')
   .map((c) => c.trim())
@@ -26,6 +32,7 @@ const mapDraft = (row) => ({
   attempts: row.attempts,
   providerRef: row.provider_ref,
   lastError: row.last_error,
+  sentAt: row.sent_at,
   createdAt: row.created_at,
 });
 
@@ -68,20 +75,54 @@ async function listForReservation(reservationId, executor = pool) {
   return result.rows.map(mapDraft);
 }
 
-/** Staff outbox view: soonest first within optional status / channel / send-date filters. */
-async function listForRestaurant(restaurantId, { status, channel, date } = {}, executor = pool) {
+/** What the staff outbox shows for each draft: who it is for and which booking it belongs to. */
+const mapListed = (row) => ({
+  ...mapDraft(row),
+  guestName: row.guest_name,
+  bookingDate: row.booking_date,
+  bookingTime: row.booking_time,
+  partySize: row.party_size,
+});
+
+const PENDING_STATUSES = ['READY', 'SENDING'];
+
+/**
+ * Staff outbox: who each text or call is for and where it stands. `statuses` is an optional list
+ * (for example ['READY', 'SENDING'] for "pending"). Pending drafts come first, soonest due first;
+ * everything else follows, most recent first, so a long history never hides what is still waiting.
+ */
+async function listForRestaurant(restaurantId, { statuses, channel, date } = {}, executor = pool) {
   const result = await executor.query(
-    `SELECT ${COLUMNS}
-     FROM message_drafts
-     WHERE restaurant_id = $1
-       AND ($2::text IS NULL OR status = $2)
-       AND ($3::date IS NULL OR send_at::date = $3::date)
-       AND ($4::text IS NULL OR channel = $4)
-     ORDER BY send_at ASC, channel ASC, kind ASC
+    `SELECT ${COLUMNS_M}, c.name AS guest_name,
+            res.reservation_date AS booking_date, res.reservation_time AS booking_time, res.party_size
+     FROM message_drafts m
+     JOIN customers c ON c.id = m.customer_id
+     JOIN reservations res ON res.id = m.reservation_id
+     WHERE m.restaurant_id = $1
+       AND ($2::text[] IS NULL OR m.status = ANY($2::text[]))
+       AND ($3::date IS NULL OR m.send_at::date = $3::date)
+       AND ($4::text IS NULL OR m.channel = $4)
+     ORDER BY (m.status = ANY($5::text[])) DESC,
+              CASE WHEN m.status = ANY($5::text[]) THEN m.send_at END ASC,
+              m.send_at DESC, m.channel ASC, m.kind ASC
      LIMIT 500`,
-    [restaurantId, status ?? null, date ?? null, channel ?? null]
+    [restaurantId, statuses && statuses.length ? statuses : null, date ?? null, channel ?? null, PENDING_STATUSES]
   );
-  return result.rows.map(mapDraft);
+  return result.rows.map(mapListed);
+}
+
+/** How many drafts are in each status (optionally for one channel), for the outbox tabs. */
+async function countByStatus(restaurantId, { channel } = {}, executor = pool) {
+  const result = await executor.query(
+    `SELECT status, count(*)::int AS n
+     FROM message_drafts
+     WHERE restaurant_id = $1 AND ($2::text IS NULL OR channel = $2)
+     GROUP BY status`,
+    [restaurantId, channel ?? null]
+  );
+  const counts = { READY: 0, SENDING: 0, SENT: 0, FAILED: 0, SUPERSEDED: 0 };
+  for (const row of result.rows) counts[row.status] = row.n;
+  return counts;
 }
 
 /**
@@ -121,7 +162,7 @@ async function claimDue({ channels, now, limit, windowStart, windowEnd }, execut
 
 async function markSent(id, providerRef, executor = pool) {
   await executor.query(
-    `UPDATE message_drafts SET status = 'SENT', provider_ref = $2, last_error = NULL WHERE id = $1 AND status = 'SENDING'`,
+    `UPDATE message_drafts SET status = 'SENT', provider_ref = $2, last_error = NULL, sent_at = now() WHERE id = $1 AND status = 'SENDING'`,
     [id, providerRef ?? null]
   );
 }
@@ -146,4 +187,4 @@ async function markRetry(id, { now, delayMinutes, error }, executor = pool) {
   );
 }
 
-module.exports = { insert, supersedeReady, listForReservation, listForRestaurant, claimDue, markSent, markFailed, markRetry };
+module.exports = { insert, supersedeReady, listForReservation, listForRestaurant, countByStatus, claimDue, markSent, markFailed, markRetry };

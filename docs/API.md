@@ -109,17 +109,20 @@ can involve several tool calls). Every call is logged to `ai_actions`, success o
 `AI_TOOLS.md` for each tool's exact input/output shape.
 
 ## Messages (drafts) — staff only
-- `GET /restaurants/:restaurantId/messages?status=&channel=&date=` — confirmation / reminder text
-  drafts and automated confirmation-call drafts (nothing is sent or called; see
-  `docs/MESSAGES.md`). An AI session token gets 403. `status` is
-  `READY|SENDING|SENT|FAILED|SUPERSEDED`; `channel` is `SMS|VOICE`; `date` filters on the day a draft
-  is due.
-  → `{ success, messages: [{ id, reservationId, customerId, kind, channel, toPhone, language, body, segments, sendAt, status, attempts, providerRef, lastError, createdAt }] }`
+- `GET /restaurants/:restaurantId/messages?status=&channel=&date=` — the outbox: who each text
+  (and, for restaurants with confirmation calls on, each call draft) is for and where it stands.
+  Nothing is sent or called yet (`docs/MESSAGES.md`). **Staff only** (no token 401, AI token 403).
+  `status` is one value or a comma-separated list of `READY|SENDING|SENT|FAILED|SUPERSEDED`
+  (for example `READY,SENDING` for "pending"); `channel` is `SMS|VOICE`; `date` filters on the day a
+  draft is due. Pending drafts come first (soonest due), then the rest, most recent first; up to 500.
+  → `{ success, messages: [{ id, reservationId, customerId, guestName, toPhone, bookingDate, bookingTime, partySize, kind, channel, language, body, segments, sendAt, status, attempts, providerRef, lastError, sentAt, createdAt }] }`
+- `GET /restaurants/:restaurantId/messages/counts?channel=` — staff only. How many drafts are in each
+  status: `{ success, counts: { READY, SENDING, SENT, FAILED, SUPERSEDED } }`.
 
 ## Staff dashboard (web page)
 `GET /dashboard/` serves the staff dashboard (`public/dashboard/`), and `GET /` redirects there.
 It's static HTML/JS that signs in with `POST /auth/login` and reads the staff-only list endpoints
-above (reservations, orders, AI calls, message drafts). Orders can be viewed as cards or a
+above (reservations, orders, message drafts, and AI calls when `aiAgentEnabled` is on). Orders can be viewed as cards or a
 table, filtered by status, searched and exported to CSV, with a new-order alert (banner, page-title
 count, optional chime); staff move orders and bookings along with
 buttons that call the status endpoints. Served with a strict same-origin Content-Security-Policy and `X-Frame-Options: DENY`.

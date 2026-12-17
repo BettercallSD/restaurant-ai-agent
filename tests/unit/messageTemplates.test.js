@@ -98,15 +98,21 @@ describe('English messages', () => {
 describe('Nepali messages', () => {
   test('confirmation and reminder are written in Nepali around the Latin date and time', () => {
     const confirmation = render({ ...base, language: 'ne', kind: 'CONFIRMATION' });
-    expect(confirmation).toContain('नमस्ते Sharma,');
-    expect(confirmation).toContain('पक्का भयो');
+    expect(confirmation.startsWith('नमस्ते, Himalayan Bites मा तपाईंको booking भएको छ:')).toBe(true);
+    expect(confirmation).not.toContain('Sharma'); // no guest name in Nepali texts
     expect(confirmation).toContain('Fri, 20 Nov, 7:00 PM');
     expect(confirmation).toContain('4 जना');
     expect(confirmation).toContain('+977-1-4123456');
 
     const reminder = render({ ...base, language: 'ne', kind: 'REMINDER' });
     expect(reminder).toContain('सम्झना');
-    expect(reminder).toContain('4 जनाको');
+    expect(reminder).toContain('4 जनाको booking छ');
+  });
+
+  test('a name heard over the phone never appears in a Nepali text', () => {
+    const text = render({ ...base, language: 'ne', kind: 'CONFIRMATION', customerName: 'Walk-in group 1' });
+    expect(text).not.toContain('Walk-in');
+    expect(text.startsWith('नमस्ते, ')).toBe(true);
   });
 
   test('changed wording and table opt-in work in Nepali too', () => {

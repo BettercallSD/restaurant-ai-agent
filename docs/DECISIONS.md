@@ -257,3 +257,45 @@ The same outbox serves text, so another kind of business can reuse it by raising
 **Not built**: a real provider, a scheduler that runs the dispatcher, keypad replies, reminder
 calls, calls for orders or deliveries, per-restaurant calling windows, and the recorded clips
 themselves. All Nepali wording is unreviewed by a native speaker.
+
+## The AI phone agent is on hold; its dashboard tab is hidden behind a flag
+
+**Decision**: the AI voice agent (an AI that answers the restaurant's phone) is frozen, because no
+speech-to-text engine we tested is reliable for Nepali on a phone line, and a professor researching
+Nepali speech confirmed there is no such service running reliably. Nothing is deleted: the 13 AI
+tools, the session endpoints and the AI Calls tab all remain. `restaurants.ai_agent_enabled`
+(default off) only controls whether the dashboard shows the **AI Calls** tab and the "AI calls"
+counter. Switch it on for a restaurant (or a demo) with
+`UPDATE restaurants SET ai_agent_enabled = true;`.
+
+**Not affected**: the confirmation call rows in the Messages tab. Those are drafts of a call that
+only speaks (no speech recognition), a separate idea that does not depend on understanding Nepali.
+
+**To revisit when**: a speech engine proves reliable on recorded Nepali phone calls, or an
+English-first agent is worth offering to restaurants whose callers mostly speak English.
+
+## The Messages tab is the record of who has been texted and who is pending
+
+**Decision**: each text row shows the guest, the booking, when it is due and its status, with
+Pending / Sent / Failed / Replaced filters and counts. It spans all dates (not the date picker), and
+pending rows sort first. `sent_at` records when a provider accepted a message. "Pending" is the
+label for READY, because the word describes what staff care about (not yet sent) better than
+"Ready" or "Drafted".
+
+**Not built**: a way for staff to mark a text as sent by hand (for a pilot that has no SMS provider
+yet and has staff send the text themselves from a phone). It would be a small addition if wanted.
+
+## Confirmation calls are on hold: texts only until restaurants ask
+
+**Decision**: restaurants get text confirmations and reminders only. The confirmation-call feature
+stays built but switched off (`confirmation_call_enabled` is off by default) and its drafts are
+hidden from the dashboard while it is off. We will ask restaurant owners whether they want calls; if
+they do, we switch it on for them.
+
+**Why**: there is no per-guest rule for choosing a call over a text, only the per-restaurant switch,
+and nothing places a call yet, so showing "Call" rows suggested something was happening that was not.
+In the dashboard a draft now reads "Drafted", not "Ready".
+
+**Questions for owners if calls come back**: call everyone, or only some guests (large parties,
+first-time guests, guests who did not react to the text)? What would they pay per call compared with
+per text?

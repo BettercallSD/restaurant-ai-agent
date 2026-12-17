@@ -140,6 +140,10 @@ once placing it once, calls outside the window or for cancelled bookings never c
 a delay then give up, non-retryable failures, a throwing provider not retried, and a worker that
 died leaving the draft SENDING.
 
+The outbox's guest and booking details, the status list filter, pending-first ordering, the counts
+endpoint and `sent_at` are covered in `tests/integration/messageDrafts.test.js` and
+`tests/integration/voiceConfirmations.test.js`.
+
 Manual check (browser): switch `confirmation_call_enabled` on for the restaurant, book a table, open
 the dashboard's **Messages** tab and confirm a row with channel **Call** and the Nepali script, and
 that a changed booking shows the "changed" wording. Have a Nepali speaker read the scripts.

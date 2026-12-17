@@ -42,6 +42,24 @@ async function newAiSession() {
   return { sessionId: res.body.session.id, aiToken: res.body.aiToken };
 }
 
+describe('the AI phone agent being on hold', () => {
+  test('restaurant info says the AI agent is off by default, but the AI endpoints still work', async () => {
+    const info = await request(app).get(base());
+    expect(info.body.restaurant.aiAgentEnabled).toBe(false);
+    expect(info.body.restaurant.confirmationCallEnabled).toBe(false); // calls are also on hold until a restaurant asks
+
+    // The flag only hides the dashboard's AI Calls tab. Sessions, tools and the staff list still work.
+    const { aiToken } = await newAiSession();
+    const tool = await request(app)
+      .post('/api/v1/ai/tools/get-restaurant-info')
+      .set('Authorization', `Bearer ${aiToken}`)
+      .send({});
+    expect(tool.status).toBe(200);
+    const list = await staff(request(app).get(`${base()}/sessions`));
+    expect(list.status).toBe(200);
+  });
+});
+
 describe('GET /restaurants/:id/reservations (dashboard list)', () => {
   test('staff see reservations for a date with customer details and table labels', async () => {
     const phone = uniquePhone();

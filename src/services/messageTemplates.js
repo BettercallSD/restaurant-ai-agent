@@ -59,13 +59,14 @@ const TEMPLATES = {
     reminderContact: (phone) => (phone ? `Can't make it? Please call ${phone}.` : `Can't make it? Please call us.`),
   },
   ne: {
-    greeting: (name) => (name ? `नमस्ते ${name},` : 'नमस्ते,'),
+    // No guest name in Nepali texts: a name heard over a phone line can be wrong or garbled.
+    greeting: () => 'नमस्ते,',
     guests: (n) => `${n} जना`,
     confirmation: ({ greeting, restaurant, when, guests }) =>
-      `${greeting} ${restaurant} मा तपाईंको टेबल बुकिङ पक्का भयो: ${when}, ${guests}।`,
+      `${greeting} ${restaurant} मा तपाईंको booking भएको छ: ${when}, ${guests}।`,
     changed: ({ greeting, restaurant, when, guests }) =>
-      `${greeting} ${restaurant} मा तपाईंको बुकिङ परिवर्तन गरिएको छ: ${when}, ${guests}।`,
-    reminder: ({ restaurant, when, guests }) => `सम्झना: ${restaurant} मा ${when}, ${guests}को टेबल बुकिङ छ।`,
+      `${greeting} ${restaurant} मा तपाईंको booking परिवर्तन गरिएको छ: ${when}, ${guests}।`,
+    reminder: ({ restaurant, when, guests }) => `सम्झना: ${restaurant} मा ${when}, ${guests}को booking छ।`,
     table: (labels) => `टेबल ${labels}।`,
     address: (address) => `ठेगाना: ${address}।`,
     contact: (phone) =>

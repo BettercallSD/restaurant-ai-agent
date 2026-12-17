@@ -29,6 +29,7 @@ The tenant root.
 | message_language | text not null default 'en' | `en` or `ne`; language of guest texts (`MESSAGES.md`) |
 | message_show_table | boolean not null default false | name the table in guest texts |
 | reminder_lead_minutes | integer not null default 180 | 15 to 1440 |
+| ai_agent_enabled | boolean not null default false | show the dashboard's AI Calls tab; the AI phone agent is on hold (`DECISIONS.md`). Hides UI only |
 | confirmation_call_enabled | boolean not null default false | also draft an automated confirmation call per table booking (`MESSAGES.md`) |
 | order_flow | text not null default 'SIMPLE' | `SIMPLE` (New → Done) or `FULL` (New → Accepted → Cooking → Completed); see `DECISIONS.md` |
 
@@ -142,6 +143,7 @@ Confirmation / reminder text drafts. Nothing sends them yet (`MESSAGES.md`).
 | attempts | integer default 0 | how many times a provider was handed this draft |
 | provider_ref | text, nullable | the provider's id for it once sent |
 | last_error | text, nullable | why the last attempt failed |
+| sent_at | timestamptz, nullable | when a provider accepted it (set by the dispatcher; empty while nothing sends) |
 | send_at | timestamp (no zone) | restaurant-local wall-clock time, like reservation dates |
 | status | text default 'READY' | `READY`, `SENDING` (claimed, being sent), `SENT`, `FAILED`, `SUPERSEDED`; the drafting code sets READY and SUPERSEDED, the dispatcher the rest |
 Unique partial index `message_drafts_one_ready_per_kind` on (reservation_id, kind, channel) where

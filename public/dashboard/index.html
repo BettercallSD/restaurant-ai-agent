@@ -41,13 +41,13 @@
       <div class="stat"><span class="stat-label">Guests</span><span id="stat-guests" class="stat-value">–</span></div>
       <div class="stat"><span class="stat-label">Orders</span><span id="stat-orders" class="stat-value">–</span></div>
       <div class="stat"><span class="stat-label">Order value</span><span id="stat-revenue" class="stat-value">–</span></div>
-      <div class="stat"><span class="stat-label">AI calls (recent)</span><span id="stat-calls" class="stat-value">–</span></div>
+      <div id="stat-calls-card" class="stat" hidden><span class="stat-label">AI calls (recent)</span><span id="stat-calls" class="stat-value">–</span></div>
     </section>
 
     <nav class="tabs" role="tablist">
       <button class="tab active" data-tab="reservations" role="tab">Reservations</button>
       <button class="tab" data-tab="orders" role="tab">Orders</button>
-      <button class="tab" data-tab="calls" role="tab">AI Calls</button>
+      <button id="tab-calls-button" class="tab" data-tab="calls" role="tab" hidden>AI Calls</button>
       <button class="tab" data-tab="messages" role="tab">Messages</button>
     </nav>
 
@@ -92,12 +92,15 @@
       </section>
 
       <section id="tab-messages" class="tab-panel" hidden>
-        <p class="muted note">Drafts only. Nothing is sent or called yet: these are the texts and call scripts a sender would deliver, listed by the date they are due.</p>
+        <div class="toolbar">
+          <div id="message-filters" class="chips" role="group" aria-label="Filter messages by status"></div>
+        </div>
+        <p id="messages-note" class="muted note">Who each automated text is for and where it stands. Pending means waiting to be sent. Nothing is sent yet, so everything shows as pending.</p>
         <table class="data">
-          <thead><tr><th>Due</th><th>Channel</th><th>Type</th><th>To</th><th>Status</th><th>Message / call script</th></tr></thead>
+          <thead><tr><th>Guest</th><th>Booking</th><th>Due</th><th id="messages-channel-th" hidden>Channel</th><th>Type</th><th>Status</th><th id="messages-body-th">Message</th></tr></thead>
           <tbody id="messages-body"></tbody>
         </table>
-        <p id="messages-empty" class="empty" hidden>No message drafts due on this date.</p>
+        <p id="messages-empty" class="empty" hidden>No messages here yet.</p>
       </section>
     </main>
     <p id="app-error" class="error banner" role="alert" hidden></p>

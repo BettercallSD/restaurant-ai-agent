@@ -209,6 +209,8 @@ describe('dispatching calls to a provider', () => {
 
     const stored = await reread(reservation.id, call.id);
     expect(stored).toMatchObject({ status: 'SENT', attempts: 1, providerRef: 'ref-1', lastError: null });
+    expect(call.sentAt).toBeNull(); // not sent before the dispatcher ran
+    expect(stored.sentAt).toBeTruthy(); // and stamped once the provider accepted it
 
     const second = await dispatchDue(provider, { now: INSIDE_WINDOW });
     expect(second.claimed).toBe(0);

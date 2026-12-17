@@ -26,6 +26,7 @@
     knownOrderIds: new Set(),
     freshOrders: new Set(),
     alertSound: false,
+    messageFilter: 'ALL',
   };
 
   // --- orders: labels and the flow (the server enforces the same rules) ---
@@ -161,6 +162,24 @@
     $('login-error').textContent = message || '';
   }
 
+  /**
+   * The AI phone agent is on hold (docs/DECISIONS.md), so its tab and counter are hidden unless the
+   * restaurant has switched it on (restaurants.ai_agent_enabled). Nothing is removed: the data and
+   * endpoints are unchanged.
+   */
+  const aiAgentOn = () => Boolean(state.restaurant && state.restaurant.aiAgentEnabled);
+  /** Confirmation calls are also on hold: until a restaurant asks for them, only texts are shown. */
+  const callsOn = () => Boolean(state.restaurant && state.restaurant.confirmationCallEnabled);
+  function applyFeatureFlags() {
+    const calls = callsOn();
+    $('messages-channel-th').hidden = !calls;
+    $('messages-body-th').textContent = calls ? 'Message / call script' : 'Message';
+    const on = aiAgentOn();
+    $('tab-calls-button').hidden = !on;
+    $('stat-calls-card').hidden = !on;
+    if (!on && state.activeTab === 'calls') document.querySelector('.tab[data-tab="reservations"]').click();
+  }
+
   async function showApp() {
     $('login-view').hidden = true;
     $('app-view').hidden = false;
@@ -168,6 +187,7 @@
     state.restaurant = restaurant;
     $('restaurant-name').textContent = restaurant.name;
     $('restaurant-meta').textContent = [restaurant.address, restaurant.phone].filter(Boolean).join(' · ');
+    applyFeatureFlags();
     if (!state.date) state.date = todayIn(restaurant.timezone);
     $('date-input').value = state.date;
     await refresh();
@@ -233,6 +253,19 @@
     $('stat-guests').textContent = active.reduce((sum, r) => sum + r.partySize, 0);
   }
 
+  // --- messages: who has been sent an automated text, and who is still pending ---
+  // "Pending" (stored as READY) means drafted and waiting to be sent. Today nothing sends or calls
+  // anyone, so everything is pending; a status only moves on once a provider is connected.
+  const MESSAGE_STATUS_LABEL = { READY: 'Pending', SENDING: 'Sending', SENT: 'Sent', FAILED: 'Failed', SUPERSEDED: 'Replaced' };
+  const MESSAGE_FILTERS = [
+    { key: 'ALL', label: 'All', statuses: 'READY,SENDING,SENT,FAILED', count: (c) => c.READY + c.SENDING + c.SENT + c.FAILED },
+    { key: 'PENDING', label: 'Pending', statuses: 'READY,SENDING', count: (c) => c.READY + c.SENDING },
+    { key: 'SENT', label: 'Sent', statuses: 'SENT', count: (c) => c.SENT },
+    { key: 'FAILED', label: 'Failed', statuses: 'FAILED', count: (c) => c.FAILED },
+    { key: 'REPLACED', label: 'Replaced', statuses: 'SUPERSEDED', count: (c) => c.SUPERSEDED },
+  ];
+  const messagePill = (status) => el('span', { text: MESSAGE_STATUS_LABEL[status] || status, className: `pill pill-${STATUS_TONE[status] || 'neutral'}` });
+
   /** The text or call script, plus the last provider error and attempt count once something has been tried. */
   function messageCell(m) {
     const parts = [el('div', { text: m.body })];
@@ -241,19 +274,44 @@
     return el('div', {}, parts);
   }
 
+  function renderMessageFilters(counts) {
+    const chips = MESSAGE_FILTERS.map((f) => {
+      const chip = el(
+        'button',
+        { className: `chip${state.messageFilter === f.key ? ' active' : ''}`, attrs: { type: 'button', 'aria-pressed': String(state.messageFilter === f.key) } },
+        [document.createTextNode(f.label), el('span', { text: f.count(counts), className: 'count' })]
+      );
+      chip.addEventListener('click', () => {
+        state.messageFilter = f.key;
+        loadMessages().catch((err) => showError(err.message));
+      });
+      return chip;
+    });
+    $('message-filters').replaceChildren(...chips);
+  }
+
   async function loadMessages() {
-    const { messages } = await api(`/restaurants/${state.restaurantId}/messages?date=${state.date}`);
+    // With confirmation calls on hold, only texts are listed (any earlier call drafts stay stored but hidden).
+    const channel = callsOn() ? '' : 'channel=SMS';
+    const filter = MESSAGE_FILTERS.find((f) => f.key === state.messageFilter) || MESSAGE_FILTERS[0];
+    const [{ counts }, { messages }] = await Promise.all([
+      api(`/restaurants/${state.restaurantId}/messages/counts${channel ? `?${channel}` : ''}`),
+      api(`/restaurants/${state.restaurantId}/messages?status=${filter.statuses}${channel ? `&${channel}` : ''}`),
+    ]);
+    renderMessageFilters(counts);
     const rows = messages.map((m) =>
       el('tr', {}, [
+        td(el('div', {}, [el('strong', { text: m.guestName || 'Guest' }), el('div', { className: 'muted', text: m.toPhone })])),
+        td(`${m.bookingDate} ${formatTime(m.bookingTime)} · ${m.partySize} ${m.partySize === 1 ? 'guest' : 'guests'}`),
         td(`${m.sendAt.slice(0, 10)} ${formatTime(m.sendAt.slice(11))}`),
-        td(m.channel === 'VOICE' ? 'Call' : 'Text'),
+        ...(callsOn() ? [td(m.channel === 'VOICE' ? 'Call' : 'Text')] : []),
         td(m.kind === 'CONFIRMATION' ? 'Confirmation' : 'Reminder'),
-        td(m.toPhone),
-        td(pill(m.status)),
+        td(el('div', {}, [messagePill(m.status), ...(m.sentAt ? [el('div', { className: 'muted', text: `Sent ${formatDateTime(m.sentAt)}` })] : [])])),
         td(messageCell(m), 'wrap'),
       ])
     );
     fillTable('messages-body', 'messages-empty', rows);
+    $('messages-empty').textContent = state.messageFilter === 'ALL' ? 'No messages yet.' : 'Nothing in this list.';
   }
 
   // --- orders ---
@@ -565,7 +623,13 @@
 
   async function refresh() {
     try {
-      await Promise.all([loadReservations(), loadOrders(), loadCalls(), loadCallDetail(), loadMessages()]);
+      await Promise.all([
+        loadReservations(),
+        loadOrders(),
+        aiAgentOn() ? loadCalls() : null,
+        aiAgentOn() ? loadCallDetail() : null,
+        loadMessages(),
+      ]);
       showError('');
     } catch (err) {
       if (err instanceof SessionExpired) return signOut('Your session expired. Please sign in again.');

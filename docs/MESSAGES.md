@@ -42,6 +42,34 @@ here, only a draft: no provider is connected and no call is placed.
 - **Follows the booking:** changing a booking replaces the waiting call with one worded "changed";
   cancelling, completing or a no-show retires it. A retried request creates no second call.
 
+### Tracking who has been sent a text and who is pending
+
+The dashboard's **Messages** tab is the record. One row per text, showing the guest (name and
+phone), the booking it belongs to (date, time, party size), when it is due, its type and its
+status, with filters and counts for **Pending**, **Sent**, **Failed** and **Replaced** (a text that
+was swapped for a new one because the booking changed or was cancelled). It lists every date, not just
+the one chosen in the date picker, and pending texts are always listed first, so a long history
+never hides who is still waiting.
+
+- **Pending** (stored as READY, or SENDING while a provider is handling it) means waiting to be sent.
+- **Today everything is pending**, because nothing sends yet. A text moves to **Sent** (with the
+  time) or **Failed** (with the attempts and the error) only once a provider is connected and the
+  dispatcher runs.
+- The guest's name is shown here for staff, even though Nepali texts do not use it.
+
+### How a call or a text is chosen, and how you would know a call happened
+
+- **Today there is no per-guest choice.** The only switch is per restaurant
+  (`confirmation_call_enabled`): off, a booking gets texts only; on, every booking also gets a call
+  draft. Calls are on hold: until restaurant owners say they want them, keep the setting off. The
+  dashboard hides call drafts while it is off (any earlier ones stay stored).
+- **Nothing is called, so there is nothing to confirm.** A draft's status "Drafted" (stored as
+  READY) only means the script exists. Once a provider is connected the status moves to Sending,
+  then Sent or Failed, with the number of attempts, the provider's reference and the last error.
+- **Not built:** what happened on the call itself (answered, no answer, busy). That needs the
+  provider to report back. Per-guest rules (for example call only large parties, or only guests
+  who did not react to the text) are ideas to ask owners about, not features.
+
 ### Plugging in a provider later
 
 `src/services/notificationDispatcher.js` is the seam. Nothing calls it today. A provider is a small
@@ -59,6 +87,11 @@ contacted twice by mistake:
 
 Providers must not log the phone number or the script. Delivery states: READY, SENDING, SENT,
 FAILED, SUPERSEDED.
+
+**Nepali texts do not use the guest's name** (the greeting is just "नमस्ते,"), because a name heard
+over a phone line can be wrong or garbled. They say "booking" in English, the way people speak:
+"नमस्ते, Himalayan Bites मा तपाईंको booking भएको छ: ..." English texts still greet by name. The call
+scripts still say "टेबल बुकिङ पक्का भएको छ" and could be aligned to the same wording.
 
 ## Per-restaurant settings (columns on `restaurants`)
 
