@@ -297,6 +297,19 @@ describe('the scheduler', () => {
     expect(count).toBe(after);
   });
 
+  test('it reports each round to the health tracker, so a monitor can see it is alive (and when it is not)', async () => {
+    const events = [];
+    const status = { roundStarted: () => events.push('start'), roundFinished: (ok) => events.push(ok ? 'ok' : 'failed') };
+    let count = 0;
+    const scheduler = startScheduler({
+      provider: {}, intervalSeconds: 0.03, firstRunDelaySeconds: 0.01, logger: quietLogger, status,
+      dispatch: async () => { count += 1; if (count === 2) throw new Error('blip'); },
+    });
+    await new Promise((r) => setTimeout(r, 250));
+    await scheduler.stop();
+    expect(events.slice(0, 6)).toEqual(['start', 'ok', 'start', 'failed', 'start', 'ok']);
+  });
+
   test('a real round through the scheduler sends a due text', async () => {
     n8n = await startFakeN8n();
     const id = await text(await restaurant());

@@ -141,6 +141,13 @@ can involve several tool calls). Every call is logged to `ai_actions`, success o
   everyone using that restaurant's dashboard. → `{ success, acknowledged }`. A text that fails again
   later is unseen again.
 
+## Health
+- `GET /health` -> `{ success: true, status: "ok" }`. Always answers; touches nothing.
+- `GET /health/ready` -> `200 { success: true, status: "ok", database: "ok", sender: "off|starting|ok" }`, or `503 { success: false,
+  status: "unhealthy", database: "ok|down", sender: "stalled|failing|..." }`. No login. Checks the database (3 second limit) and, when an n8n
+  webhook is configured, that the automatic sender is still finishing rounds. For an uptime monitor (`docs/DEPLOY.md`, section 8).
+  Rate-limited like other public reads. Reveals nothing beyond those words.
+
 ## Restaurant info: automatic sending
 `GET /restaurants/:restaurantId` also returns `autoSendEnabled` (false by default). The server never sends anything to anyone on its
 own unless `N8N_WEBHOOK_URL` is configured **and** this flag is true for the restaurant (`docs/DEPLOY.md`, `docs/MESSAGES.md`).

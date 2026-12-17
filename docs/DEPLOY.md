@@ -17,7 +17,40 @@ be reachable from the internet: it works from your laptop with an n8n that lives
 
 **Everything below was written and tested against a stand-in n8n and a local Postgres. Nothing was
 run against a real Supabase project, a real n8n or Render** (they cannot be reached from where this
-was built), so expect to fix small things on the first real run. Section 9 lists what is untested.
+was built), so expect to fix small things on the first real run. Section 10 lists what is untested.
+
+## 0. See it work first, with no accounts (5 minutes)
+**What Supabase and n8n do, in plain words.** Neither changes how the dashboard looks, so if you open it and
+everything seems the same, that is expected.
+- **Supabase** only changes *where the data is stored* (a database in the cloud instead of on your computer). Same screens,
+  same bookings. You can only tell by looking in Supabase's Table editor, where the rows appear.
+- **n8n** is what *sends the texts for you*. Without it, a confirmation text waits as **Pending** until staff send it by
+  hand. With it switched on, the text moves from **Pending** to **Sent** by itself, and n8n is the thing that would send the SMS
+  or WhatsApp. Both are **off until you switch them on**, so nothing changes until you do.
+
+To see the "Pending turns into Sent by itself" part on your own computer, with no Supabase, n8n or SMS provider, use the
+stand-in n8n that ships with the project. It only prints what Servora hands it; nothing is sent to anyone.
+
+1. Add these two lines to `.env` (any long secret you like; the address must be localhost):
+   ```
+   N8N_WEBHOOK_URL=http://localhost:5678/webhook/servora-messages
+   N8N_WEBHOOK_SECRET=any-long-secret-you-like
+   ```
+2. Open three Git Bash windows in the project folder.
+   - Window 1: `npm run demo:n8n` (leave it running. It prints each message it is handed.)
+   - Window 2: `npm run dev` (its log should say `automatic sending through n8n is configured`)
+   - Window 3: `npm run autosend -- on`, then make a booking: `npm run demo:data` makes sample ones.
+3. Open the dashboard, **Messages** tab. The note at the top now says "Automatic sending is ON". Within about a minute the
+   confirmation texts change from **Pending** to **Sent** ("Sent Dec 17, 8:58 PM") without anyone doing anything, and window 1
+   prints each message: `CONFIRMATION to +977... -> <the Nepali text>`. A reminder stays Pending until its time (3 hours before
+   the booking), which is correct.
+4. Turn it off with `npm run autosend -- off` (the note says OFF again and nothing more is sent).
+
+Old sample bookings in the past are not texted: their waiting messages are marked **Replaced** with the reason "Not sent: the
+booking had already started". Bookings still to come are sent.
+
+Moving on to the real thing: **Supabase** (section 2) replaces the database, and a **real n8n** workflow (sections 4 to 6)
+replaces the stand-in, then your SMS or WhatsApp node does the actual sending.
 
 ## 1. What you need
 - A computer with this project (`git pull`, then `npm ci`).
@@ -126,7 +159,35 @@ database; with `NODE_ENV=production` the seed refuses the default password).
 - `TRUST_PROXY=1` is set so each visitor gets their own rate limit instead of all sharing Render's.
 - Render's own free Postgres is not used: it expires after 30 days.
 
-## 8. When something is Failed
+## 8. Watching it with UptimeRobot
+UptimeRobot (or any uptime monitor) calls a web address every few minutes and emails you when it stops
+answering. Servora has two addresses for it:
+- `GET /health`: "the server is running". Always answers, touches nothing. Use it for Render's own health check.
+- `GET /health/ready`: "it is actually working". It tries the database (3 second limit) and, if n8n is configured,
+  checks that the automatic sender is still finishing rounds. It answers `200 {"status":"ok","database":"ok","sender":"ok"}`
+  or **503** with `"database":"down"` (Supabase paused or unreachable) or `"sender":"stalled"` / `"failing"` (texts have
+  stopped going out). `"sender":"off"` means no n8n is configured, and `"starting"` is normal for the first minutes. It shows
+  nothing else: no addresses, versions or error text.
+
+Set it up: UptimeRobot, **Add New Monitor**, type **HTTP(s)**, URL `https://your-servora-address/health/ready`, interval
+5 minutes, and add your email as the alert contact. A second monitor on your n8n's health address (`/healthz` on n8n) tells you when
+the workflow side is down.
+
+**Does it also keep free hosting awake? Technically yes, but I would not rely on it.**
+- A visit every 5 minutes is more often than Render's 15-minute sleep timer, so it stops a free Render service sleeping.
+  But a Render staff member has said keeping a free service awake this way is abuse of the free tier and told people to pay;
+  a service that never sleeps also uses almost all of the 750 free hours Render gives a workspace each month, and a free service can still
+  be restarted at any time. Render could change what it allows.
+- It would also keep Supabase busy (the readiness check queries the database, and the sender does every 30 seconds), which may stop the
+  free project being paused after a week of low activity. Supabase does not promise that, so a paid plan is the safe answer.
+- UptimeRobot's own terms for the free plan are unclear to me: its pages say commercial sites are fine, a third-party
+  post says the free plan became non-commercial in late 2024. Read their current terms.
+
+So: fine for a short trial (or run Servora on your own computer while you test). For a live restaurant, pay for always-on Render
+and a paid Supabase project, and keep UptimeRobot for what it is good at: telling you when something is wrong. A monitor cannot
+tell you whether a text reached a phone.
+
+## 9. When something is Failed
 Open the **Failed** list on the Messages tab; each row says why.
 | It says | Meaning and fix |
 |---|---|
@@ -140,7 +201,7 @@ Open the **Failed** list on the Messages tab; each row says why.
 
 To send a failed text again after checking, set that row back: `UPDATE message_drafts SET status = 'READY', attempts = 0, last_error = NULL WHERE id = '...';`
 
-## 9. What is and is not verified
+## 10. What is and is not verified
 Tested here (automatic tests plus a browser run): the provider against a stand-in n8n (success,
 refusals, busy, no answer, dropped connection, redirects, wrong replies), the opt-in switch, no
 double sends, no messages about past bookings, the scheduler, the settings checks, the Supabase
@@ -149,7 +210,7 @@ lock-down against stand-in API roles, and the proxy setting.
 a real n8n (the workflow import, the Header Auth check, the Respond to Webhook reply format), Render,
 and any real SMS or WhatsApp send. The Nepali wording of the texts is unreviewed by a native speaker.
 
-## 10. Before real guests
+## 11. Before real guests
 Native-speaker review of the Nepali texts; an SMS or WhatsApp provider you have read the terms of;
 consent and an opt-out for the messages you send; the restaurant's agreement on where data is stored;
 n8n's licence if you run it for restaurants (ask n8n); backups (a paid Supabase plan); change every

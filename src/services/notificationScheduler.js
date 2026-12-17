@@ -13,7 +13,7 @@ const { dispatchDue } = require('./notificationDispatcher');
  *  - A failing tick is logged and the schedule carries on. Counts are logged, never phone numbers
  *    or message text.
  */
-function startScheduler({ provider, intervalSeconds = 30, firstRunDelaySeconds = 5, dispatch = dispatchDue, logger }) {
+function startScheduler({ provider, intervalSeconds = 30, firstRunDelaySeconds = 5, dispatch = dispatchDue, logger, status = null }) {
   let stopped = false;
   let timer = null;
   let running = null;
@@ -27,11 +27,15 @@ function startScheduler({ provider, intervalSeconds = 30, firstRunDelaySeconds =
   async function tick() {
     timer = null;
     running = (async () => {
+      let ok = true;
+      if (status) status.roundStarted();
       try {
         await dispatch(provider, { onlyEnabled: true });
       } catch (err) {
+        ok = false;
         if (logger) logger.error({ err: err.message }, 'automatic sending: a round failed, will keep going');
       }
+      if (status) status.roundFinished(ok);
     })();
     await running;
     running = null;

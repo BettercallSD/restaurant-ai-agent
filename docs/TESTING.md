@@ -177,7 +177,9 @@ End to end (by hand, with a script): the real server with the scheduler on and a
 nothing is sent, switch on sends the waiting text once with the reference n8n gave, a refusing n8n gives a Failed row with its reason and
 no repeat, the dashboard shows Sent and Failed correctly, switching off again stops it, the server shuts down cleanly and its
 log holds no secret, guest number or message text.
-Not covered: a real Supabase, n8n, Render or SMS/WhatsApp provider (`DEPLOY.md`, section 9).
+`tests/integration/health.test.js` and `tests/unit/senderStatus.test.js` cover the two health endpoints: a 503 when the database is down or slow (with no error text leaked) or the sender has stalled, and no alarm while it starts or while a slow n8n keeps a round busy. Checked live too: the real server answers `starting`, then `ok` after a round, and `off` with no n8n.
+`tests/integration/demoScripts.test.js` covers `npm run autosend` (on/off, counts only the texts that would really go out, unknown slug, no SQL injection) and `npm run demo:n8n` (Servora's real provider against it, wrong secret, odd requests). The whole walkthrough in `DEPLOY.md` section 0 was also run by hand with three processes.
+Not covered: a real Supabase, n8n, Render or SMS/WhatsApp provider, or UptimeRobot itself (`DEPLOY.md`, section 10).
 
 ## Customers, Insights, search, table board, print, phone layout
 Backend: `tests/integration/customers.test.js`, `insights.test.js`, `search.test.js` (including injection strings,

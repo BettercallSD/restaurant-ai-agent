@@ -3,6 +3,7 @@ const env = require('./config/env');
 const { logger } = require('./config/logger');
 const { createN8nProvider } = require('./services/n8nProvider');
 const { startScheduler } = require('./services/notificationScheduler');
+const senderStatus = require('./services/senderStatus');
 
 const server = app.listen(env.PORT, () => {
   logger.info(`restaurant-ai-agent listening on port ${env.PORT} (${env.NODE_ENV})`);
@@ -14,7 +15,8 @@ let scheduler = null;
 if (env.N8N_WEBHOOK_URL) {
   try {
     const provider = createN8nProvider({ url: env.N8N_WEBHOOK_URL, secret: env.N8N_WEBHOOK_SECRET, timeoutMs: env.N8N_TIMEOUT_MS });
-    scheduler = startScheduler({ provider, intervalSeconds: env.NOTIFY_INTERVAL_SECONDS, logger });
+    senderStatus.configure({ intervalSeconds: env.NOTIFY_INTERVAL_SECONDS });
+    scheduler = startScheduler({ provider, intervalSeconds: env.NOTIFY_INTERVAL_SECONDS, logger, status: senderStatus });
     logger.info(`automatic sending through n8n is configured (checks every ${env.NOTIFY_INTERVAL_SECONDS}s); it only works for restaurants with auto_send_enabled`);
   } catch (err) {
     // A misconfigured webhook must not take the whole app down, only the automatic sending.

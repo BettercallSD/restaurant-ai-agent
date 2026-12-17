@@ -4,6 +4,8 @@ const pinoHttp = require('pino-http');
 const routes = require('./routes');
 const { errorHandler } = require('./middleware/errorHandler');
 const { rejectNullChars } = require('./middleware/rejectNullChars');
+const { publicReadLimiter } = require('./middleware/rateLimiters');
+const { readiness } = require('./services/healthCheck');
 const { notFound } = require('./errors/AppError');
 const { logger } = require('./config/logger');
 const env = require('./config/env');
@@ -30,7 +32,17 @@ app.use(pinoHttp({ logger }));
 app.use(express.json({ limit: '32kb' }));
 app.use(rejectNullChars);
 
+// "Is the process up": always answers, touches nothing. What a host's health check should use.
 app.get('/health', (req, res) => res.json({ success: true, status: 'ok' }));
+
+// "Is it actually working": can it reach its database, and (if automatic sending is configured) is the
+// sender still running rounds. 503 when not, so an uptime monitor such as UptimeRobot can alert on it.
+// Reveals nothing beyond ok / which part is wrong, and is rate-limited like other public reads.
+app.get('/health/ready', publicReadLimiter, async (req, res) => {
+  const { healthy, body } = await readiness();
+  if (!healthy) req.log.warn({ database: body.database, sender: body.sender }, 'health check: not ready');
+  res.status(healthy ? 200 : 503).json(body);
+});
 
 app.use('/api/v1', routes);
 

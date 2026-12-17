@@ -395,4 +395,8 @@ Taken from the pilot restaurant's own POS app, keeping to what helps bookings an
   (a dev dependency) is installed, instead of changing the lockfile.
 - **Not verified against the real services** (Supabase, n8n, Render, an SMS or WhatsApp provider): everything was tested against a
   local Postgres and a stand-in n8n. n8n's licence for running it on behalf of restaurants is an open question to put to n8n.
-- 451/451 tests passing.
+- **Two health addresses.** `/health` (process up, touches nothing, for the host) and `/health/ready` (database reachable and, if configured,
+  the sender still finishing rounds; 503 otherwise; says nothing else) for an uptime monitor. UptimeRobot is recommended as a watcher that
+  emails you, not as a way to keep free hosting awake: Render's staff call that abuse, it eats the free hours, and Supabase gives no promise
+  about what keeps a free project from pausing. A monitor cannot tell whether a text reached a phone.
+- 475/475 tests passing.
