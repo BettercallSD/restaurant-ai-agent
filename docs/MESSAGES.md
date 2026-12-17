@@ -52,7 +52,8 @@ the one chosen in the date picker, and pending texts are always listed first, so
 never hides who is still waiting.
 
 - **Pending** (stored as READY, or SENDING while a provider is handling it) means waiting to be sent.
-- **Today everything is pending**, because nothing sends yet. A text moves to **Sent** (with the
+- **Today every automatic text is pending**, because nothing sends yet (quick notices, below, are
+  handed off by hand and show as sent). A text moves to **Sent** (with the
   time) or **Failed** (with the attempts and the error) only once a provider is connected and the
   dispatcher runs.
 - The guest's name is shown here for staff, even though Nepali texts do not use it.
@@ -60,6 +61,47 @@ never hides who is still waiting.
   count. Opening the **Failed** list clears it (for everyone using that dashboard), the failed texts
   stay in that list, and it comes back when a new text fails. It is not cleared by merely opening the
   Messages tab or looking at the All list.
+
+### Quick notices: telling a delivery customer, sent from the restaurant's own phone
+
+A restaurant that delivers usually phones the customer when the order leaves. The **Notify** tab
+covers that without any provider or integration:
+
+1. Staff pick **Dispatched** or **Running late**, type the customer's phone number (a Nepal mobile like
+   `9841234567`, a landline like `01-4123456`, or a full `+...` number), the minutes, and optionally the
+   name and the total in rupees. A Running late notice never mentions money.
+2. The server writes the message in the restaurant's language
+   (`नमस्ते, Himalayan Bites बाट तपाईंको order पठाइसकिएको छ र लगभग 40 मिनेटमा पुग्नेछ। कुल रकम रु 2,400।`)
+   and stores it as a **Ready to send** notice.
+3. Staff tap **Text**, **WhatsApp** or **Call** on the notice, or **Copy** to paste it into Viber or
+   anything else. Each is a plain link (`sms:`, `https://wa.me/...`, `tel:`) that opens the phone's own
+   app with the message filled in, so it goes from the restaurant's own number, costs nothing extra and
+   needs no provider.
+4. The tap is recorded: the notice moves to **Handed off recently** and shows in the Messages tab as
+   Sent, "Sent by hand via WhatsApp" (or text, call, another app).
+
+What this does **not** do:
+- **It does not send anything itself and cannot tell whether it was sent.** We record the tap. If a
+  staff member opens WhatsApp and closes it without pressing Send, it still shows as handed off. The
+  dashboard says so.
+- **It does not work from a computer without a phone app.** `sms:` and `tel:` need a phone or a
+  linked app; on a desktop browser they may do nothing, but the tap is still recorded. Use it on the
+  phone staff already carry. Not tested on real phones, only in a desktop browser.
+- **WhatsApp opens a chat with the text filled in; staff press Send.** One third-party guide says
+  WhatsApp cuts a pre-filled message at about 140 characters; I could not confirm that against
+  WhatsApp's own documentation. The Nepali dispatch text is roughly 100 characters, but check a real
+  phone.
+- **Fully automatic sending from the restaurant's own SIM or an unofficial WhatsApp tool is not
+  offered:** carrier and WhatsApp terms risk, and a number that can be banned. The official WhatsApp
+  Business Platform is the proper route; it needs business verification, approved templates and costs
+  per message (Meta lists lower utility rates for Nepal; third-party figures conflict, so check Meta's
+  rate card). Whether the restaurant's existing WhatsApp Business app can share a number with the
+  platform ("coexistence") is not confirmed.
+- **Quick notices never go through the automatic sender:** they belong to no booking, and the
+  dispatcher only claims drafts that do (also guarded by `manual = false`).
+- **The Nepali wording is unreviewed**, like the rest of this file.
+
+Staff can **Discard** a notice written by mistake (it shows under Replaced).
 
 ### How a call or a text is chosen, and how you would know a call happened
 

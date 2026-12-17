@@ -3,7 +3,8 @@ const { pool } = require('../db/pool');
 // send_at is a restaurant-local wall-clock timestamp without time zone (see the migration), so it
 // is read back as text instead of letting `pg` turn it into a JS Date with an implicit shift.
 const COLUMNS = `id, restaurant_id, reservation_id, customer_id, kind, channel, to_phone, language, body,
-                 segments, send_at::text AS send_at, status, attempts, provider_ref, last_error, sent_at, acknowledged_at, created_at`;
+                 segments, send_at::text AS send_at, status, attempts, provider_ref, last_error, sent_at, acknowledged_at, created_at,
+                 manual, sent_via, created_by`;
 // The same columns qualified with the alias `m`, for the joined outbox query.
 const COLUMNS_M = COLUMNS.split(',')
   .map((c) => c.trim())
@@ -35,17 +36,19 @@ const mapDraft = (row) => ({
   sentAt: row.sent_at,
   acknowledgedAt: row.acknowledged_at,
   createdAt: row.created_at,
+  manual: row.manual,
+  sentVia: row.sent_via,
 });
 
 async function insert(draft, executor = pool) {
   const result = await executor.query(
     `INSERT INTO message_drafts
-       (restaurant_id, reservation_id, customer_id, kind, channel, to_phone, language, body, segments, send_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10::timestamp)
+       (restaurant_id, reservation_id, customer_id, kind, channel, to_phone, language, body, segments, send_at, manual, created_by)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10::timestamp, $11, $12)
      RETURNING ${COLUMNS}`,
     [
       draft.restaurantId,
-      draft.reservationId,
+      draft.reservationId ?? null,
       draft.customerId,
       draft.kind,
       draft.channel ?? 'SMS',
@@ -54,6 +57,8 @@ async function insert(draft, executor = pool) {
       draft.body,
       draft.segments ? JSON.stringify(draft.segments) : null,
       draft.sendAt,
+      draft.manual === true,
+      draft.createdBy ?? null,
     ]
   );
   return mapDraft(result.rows[0]);
@@ -92,14 +97,15 @@ const PENDING_STATUSES = ['READY', 'SENDING'];
  * (for example ['READY', 'SENDING'] for "pending"). Pending drafts come first, soonest due first;
  * everything else follows, most recent first, so a long history never hides what is still waiting.
  */
-async function listForRestaurant(restaurantId, { statuses, channel, date } = {}, executor = pool) {
+async function listForRestaurant(restaurantId, { statuses, channel, date, manual } = {}, executor = pool) {
   const result = await executor.query(
     `SELECT ${COLUMNS_M}, c.name AS guest_name,
             res.reservation_date AS booking_date, res.reservation_time AS booking_time, res.party_size
      FROM message_drafts m
      JOIN customers c ON c.id = m.customer_id
-     JOIN reservations res ON res.id = m.reservation_id
+     LEFT JOIN reservations res ON res.id = m.reservation_id
      WHERE m.restaurant_id = $1
+       AND ($6::boolean IS NULL OR m.manual = $6::boolean)
        AND ($2::text[] IS NULL OR m.status = ANY($2::text[]))
        AND ($3::date IS NULL OR m.send_at::date = $3::date)
        AND ($4::text IS NULL OR m.channel = $4)
@@ -107,7 +113,7 @@ async function listForRestaurant(restaurantId, { statuses, channel, date } = {},
               CASE WHEN m.status = ANY($5::text[]) THEN m.send_at END ASC,
               m.send_at DESC, m.channel ASC, m.kind ASC
      LIMIT 500`,
-    [restaurantId, statuses && statuses.length ? statuses : null, date ?? null, channel ?? null, PENDING_STATUSES]
+    [restaurantId, statuses && statuses.length ? statuses : null, date ?? null, channel ?? null, PENDING_STATUSES, manual ?? null]
   );
   return result.rows.map(mapListed);
 }
@@ -116,6 +122,30 @@ async function listForRestaurant(restaurantId, { statuses, channel, date } = {},
  * How many drafts are in each status (optionally for one channel), for the outbox tabs, plus how
  * many FAILED ones nobody has looked at yet (`unseenFailed`), which is the number shown on the tab.
  */
+/**
+ * Close a quick notice that is still waiting. Conditional on READY, so two staff pressing at once
+ * (or one pressing twice) change it only once; the caller reads the row back to see what happened.
+ * `status` is SENT (with `via`) or SUPERSEDED (discarded).
+ */
+async function finishManual(id, restaurantId, { status, via }, executor = pool) {
+  const result = await executor.query(
+    `UPDATE message_drafts
+     SET status = $3, sent_via = $4, sent_at = CASE WHEN $3 = 'SENT' THEN now() ELSE NULL END
+     WHERE id = $1 AND restaurant_id = $2 AND manual AND status = 'READY'
+     RETURNING ${COLUMNS}`,
+    [id, restaurantId, status, via ?? null]
+  );
+  return result.rows[0] ? mapDraft(result.rows[0]) : null;
+}
+
+async function findManualForRestaurant(id, restaurantId, executor = pool) {
+  const result = await executor.query(
+    `SELECT ${COLUMNS} FROM message_drafts WHERE id = $1 AND restaurant_id = $2 AND manual`,
+    [id, restaurantId]
+  );
+  return result.rows[0] ? mapDraft(result.rows[0]) : null;
+}
+
 async function countByStatus(restaurantId, { channel } = {}, executor = pool) {
   const result = await executor.query(
     `SELECT status, count(*)::int AS n,
@@ -164,6 +194,7 @@ async function claimDue({ channels, now, limit, windowStart, windowEnd }, execut
        JOIN restaurants r ON r.id = m.restaurant_id
        JOIN reservations res ON res.id = m.reservation_id
        WHERE m.status = 'READY'
+         AND NOT m.manual
          AND m.channel = ANY($1::text[])
          AND res.status IN ('PENDING', 'CONFIRMED')
          AND m.send_at <= ($2::timestamptz AT TIME ZONE r.timezone)
@@ -207,4 +238,4 @@ async function markRetry(id, { now, delayMinutes, error }, executor = pool) {
   );
 }
 
-module.exports = { insert, supersedeReady, listForReservation, listForRestaurant, countByStatus, acknowledgeFailed, claimDue, markSent, markFailed, markRetry };
+module.exports = { insert, supersedeReady, listForReservation, listForRestaurant, countByStatus, acknowledgeFailed, claimDue, markSent, markFailed, markRetry, finishManual, findManualForRestaurant };

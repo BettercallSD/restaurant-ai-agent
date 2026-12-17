@@ -1,4 +1,4 @@
-const { render, formatDate, formatTime, clean } = require('../../src/services/messageTemplates');
+const { renderNotice, render, formatDate, formatTime, clean } = require('../../src/services/messageTemplates');
 
 const base = {
   language: 'en',
@@ -124,4 +124,46 @@ describe('Nepali messages', () => {
 test('unsupported language or kind is an error, not a silent blank message', () => {
   expect(() => render({ ...base, language: 'fr', kind: 'CONFIRMATION' })).toThrow(/language/);
   expect(() => render({ ...base, kind: 'SPAM' })).toThrow(/kind/);
+});
+
+describe('quick notices', () => {
+  const notice = { restaurantName: 'Himalayan Bites', minutes: 40 };
+
+  test('English dispatched, with and without the total', () => {
+    expect(renderNotice({ ...notice, kind: 'DISPATCHED', language: 'en' })).toBe(
+      'Himalayan Bites: your order is on its way and should arrive in about 40 minutes.'
+    );
+    expect(renderNotice({ ...notice, kind: 'DISPATCHED', language: 'en', amount: 2400 })).toBe(
+      'Himalayan Bites: your order is on its way and should arrive in about 40 minutes. Total: Rs 2,400.'
+    );
+  });
+
+  test('Nepali dispatched keeps "order" in English and says the total only when given', () => {
+    const without = renderNotice({ ...notice, kind: 'DISPATCHED', language: 'ne' });
+    const withTotal = renderNotice({ ...notice, kind: 'DISPATCHED', language: 'ne', amount: 2400 });
+    expect(without).toBe('नमस्ते, Himalayan Bites बाट तपाईंको order पठाइसकिएको छ र लगभग 40 मिनेटमा पुग्नेछ।');
+    expect(withTotal).toBe(`${without} कुल रकम रु 2,400।`);
+  });
+
+  test('totals use lakh grouping, the way Nepal writes them', () => {
+    expect(renderNotice({ ...notice, kind: 'DISPATCHED', language: 'en', amount: 120000 })).toContain('Rs 1,20,000.');
+  });
+
+  test('a delayed notice never mentions money', () => {
+    for (const language of ['en', 'ne']) {
+      const text = renderNotice({ ...notice, kind: 'DELAYED', language, minutes: 15, amount: 2400 });
+      expect(text).toContain('15');
+      expect(text).not.toMatch(/2,400|Rs|रु/);
+    }
+  });
+
+  test('the restaurant name cannot inject lines or control characters', () => {
+    const text = renderNotice({ kind: 'DISPATCHED', language: 'en', minutes: 10, restaurantName: 'Evil\r\nBites\u2028X\u0007' });
+    expect(text).not.toMatch(/[\r\n\u2028\u0007]/);
+  });
+
+  test('rejects an unknown kind or language', () => {
+    expect(() => renderNotice({ ...notice, kind: 'CONFIRMATION', language: 'en' })).toThrow();
+    expect(() => renderNotice({ ...notice, kind: 'DISPATCHED', language: 'fr' })).toThrow();
+  });
 });

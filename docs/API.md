@@ -109,16 +109,29 @@ can involve several tool calls). Every call is logged to `ai_actions`, success o
 `AI_TOOLS.md` for each tool's exact input/output shape.
 
 ## Messages (drafts) — staff only
-- `GET /restaurants/:restaurantId/messages?status=&channel=&date=` — the outbox: who each text
+- `GET /restaurants/:restaurantId/messages?status=&channel=&date=&manual=` — the outbox: who each text
   (and, for restaurants with confirmation calls on, each call draft) is for and where it stands.
   Nothing is sent or called yet (`docs/MESSAGES.md`). **Staff only** (no token 401, AI token 403).
   `status` is one value or a comma-separated list of `READY|SENDING|SENT|FAILED|SUPERSEDED`
   (for example `READY,SENDING` for "pending"); `channel` is `SMS|VOICE`; `date` filters on the day a
-  draft is due. Pending drafts come first (soonest due), then the rest, most recent first; up to 500.
-  → `{ success, messages: [{ id, reservationId, customerId, guestName, toPhone, bookingDate, bookingTime, partySize, kind, channel, language, body, segments, sendAt, status, attempts, providerRef, lastError, sentAt, acknowledgedAt, createdAt }] }`
+  draft is due; `manual=true` lists only quick notices, `manual=false` only the automatic ones. Pending drafts come first (soonest due), then the rest, most recent first; up to 500.
+  → `{ success, messages: [{ id, reservationId, customerId, guestName, toPhone, bookingDate, bookingTime, partySize, kind, channel, language, body, segments, sendAt, status, attempts, providerRef, lastError, sentAt, acknowledgedAt, createdAt, manual, sentVia }] }`
+  (`reservationId`, `bookingDate`, `bookingTime` and `partySize` are `null` for a quick notice.)
 - `GET /restaurants/:restaurantId/messages/counts?channel=` — staff only. How many drafts are in each
   status, and how many failed ones nobody has looked at yet (the red number on the Messages tab):
   `{ success, counts: { READY, SENDING, SENT, FAILED, SUPERSEDED }, unseenFailed }`.
+- `POST /restaurants/:restaurantId/messages/quick` — staff only. Writes a quick notice for a delivery
+  customer (sent by hand from the restaurant's own phone; nothing is sent by the server). Body:
+  `{ phone, name?, kind: DISPATCHED|DELAYED, minutes (1-240, whole), amount? (whole rupees, DISPATCHED only) }`.
+  `phone` is a Nepal mobile (`9841234567`), a landline (`01-4123456`) or a full `+...` number, stored
+  as `+977...`. → `201 { success, message }` with `manual: true`, `status: READY`, `reservationId: null`.
+  Rate-limited like the other staff actions.
+- `POST /restaurants/:restaurantId/messages/:messageId/mark-sent` — staff only. `{ via: SMS|WHATSAPP|CALL|OTHER }`.
+  Records that staff handed a waiting quick notice off (READY → SENT with `sentAt` and `sentVia`).
+  Pressing the same way twice is fine; a different way after it was handed off, or a notice already
+  discarded, is `409 MESSAGE_STATUS_CHANGED`. Only quick notices; an automatic message is a 404.
+- `POST /restaurants/:restaurantId/messages/:messageId/discard` — staff only. Retires a waiting quick
+  notice (READY → SUPERSEDED). Same 404 / 409 rules.
 - `POST /restaurants/:restaurantId/messages/acknowledge-failed?channel=` — staff only. Marks every
   failed text not yet seen as seen (the dashboard calls it when someone opens the Failed list), for
   everyone using that restaurant's dashboard. → `{ success, acknowledged }`. A text that fails again

@@ -46,6 +46,7 @@
       <button class="tab active" data-tab="reservations" role="tab">Reservations</button>
       <button class="tab" data-tab="orders" role="tab">Orders</button>
       <button id="tab-calls-button" class="tab" data-tab="calls" role="tab" hidden>AI Calls</button>
+      <button id="tab-notify-button" class="tab" data-tab="notify" role="tab">Notify</button>
       <button id="tab-messages-button" class="tab" data-tab="messages" role="tab">Messages</button>
     </nav>
 
@@ -89,11 +90,39 @@
         <p id="calls-empty" class="empty" hidden>No calls yet.</p>
       </section>
 
+      <section id="tab-notify" class="tab-panel" hidden>
+        <div class="notify-layout">
+          <form id="notify-form" class="notify-form" autocomplete="off" novalidate>
+            <h3>Tell a customer about their order</h3>
+            <p class="muted note">We write the message. You send it from this phone with one tap, so it goes from your own number.</p>
+            <div id="notify-kind" class="segmented" role="group" aria-label="What happened">
+              <button type="button" class="seg active" data-kind="DISPATCHED" aria-pressed="true">Dispatched</button>
+              <button type="button" class="seg" data-kind="DELAYED" aria-pressed="false">Running late</button>
+            </div>
+            <label>Customer phone <input id="notify-phone" type="tel" inputmode="tel" placeholder="98XXXXXXXX" maxlength="30" required></label>
+            <label>Name (optional) <input id="notify-name" type="text" maxlength="60"></label>
+            <label><span id="notify-minutes-label">Arrives in (minutes)</span> <input id="notify-minutes" type="number" inputmode="numeric" min="1" max="240" value="40" required></label>
+            <label id="notify-amount-field">Total, Rs (optional) <input id="notify-amount" type="number" inputmode="numeric" min="1"></label>
+            <p id="notify-error" class="error" role="alert" hidden></p>
+            <button type="submit" class="btn-primary">Write message</button>
+          </form>
+          <div class="notify-lists">
+            <h3>Ready to send</h3>
+            <div id="notice-ready" class="notice-list"></div>
+            <p id="notice-ready-empty" class="empty" hidden>Nothing waiting. Write a message on the left.</p>
+            <h3>Handed off recently</h3>
+            <p class="muted note">Recorded when you tap a button. We can't see whether the message was actually sent or delivered.</p>
+            <div id="notice-sent" class="handoff-list"></div>
+            <p id="notice-sent-empty" class="empty" hidden>Nothing handed off yet.</p>
+          </div>
+        </div>
+      </section>
+
       <section id="tab-messages" class="tab-panel" hidden>
         <div class="toolbar">
           <div id="message-filters" class="chips" role="group" aria-label="Filter messages by status"></div>
         </div>
-        <p id="messages-note" class="muted note">Who each automated text is for and where it stands. Pending means waiting to be sent. Nothing is sent yet, so everything shows as pending.</p>
+        <p id="messages-note" class="muted note">Who each text is for and where it stands. Automatic texts stay pending until a text provider is connected, so none is sent automatically yet. Quick notices from the Notify tab show as Sent once staff hand them off from their own phone.</p>
         <table class="data">
           <thead><tr><th>Guest</th><th>Booking</th><th>Due</th><th id="messages-channel-th" hidden>Channel</th><th>Type</th><th>Status</th><th id="messages-body-th">Message</th></tr></thead>
           <tbody id="messages-body"></tbody>

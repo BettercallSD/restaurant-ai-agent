@@ -76,6 +76,49 @@ const TEMPLATES = {
   },
 };
 
+// Quick notices written by staff: an order has been dispatched, or it is running late. The Nepali
+// wording is unreviewed, like the rest (docs/MESSAGES.md), and uses "order" in English the way
+// the booking texts use "booking".
+const NOTICES = {
+  en: {
+    dispatched: ({ restaurant, minutes, amount }) =>
+      `${restaurant}: your order is on its way and should arrive in about ${minutes} minutes.${amount ? ` Total: Rs ${amount}.` : ''}`,
+    delayed: ({ restaurant, minutes }) =>
+      `${restaurant}: sorry, your order is running late. It should arrive in about ${minutes} more minutes.`,
+  },
+  ne: {
+    dispatched: ({ restaurant, minutes, amount }) =>
+      `नमस्ते, ${restaurant} बाट तपाईंको order पठाइसकिएको छ र लगभग ${minutes} मिनेटमा पुग्नेछ।${amount ? ` कुल रकम रु ${amount}।` : ''}`,
+    delayed: ({ restaurant, minutes }) =>
+      `नमस्ते, ${restaurant} बाट। तपाईंको order पुग्न केही ढिलो भएको छ, लगभग ${minutes} मिनेट थप लाग्नेछ। असुविधाको लागि माफ गर्नुहोस्।`,
+  },
+};
+
+const NOTICE_KINDS = ['DISPATCHED', 'DELAYED'];
+
+/** 2400 -> "2,400" (Indian grouping, as Nepal writes it: 120000 -> "1,20,000"). */
+const formatAmount = (rupees) => new Intl.NumberFormat('en-IN').format(rupees);
+
+/**
+ * @param {object} input
+ * @param {'DISPATCHED'|'DELAYED'} input.kind
+ * @param {'en'|'ne'} input.language
+ * @param {string} input.restaurantName
+ * @param {number} input.minutes whole minutes until arrival
+ * @param {number} [input.amount] whole rupees; only DISPATCHED mentions it
+ */
+function renderNotice(input) {
+  const t = NOTICES[input.language];
+  if (!t) throw new Error(`Unsupported message language: ${input.language}`);
+  if (!NOTICE_KINDS.includes(input.kind)) throw new Error(`Unsupported notice kind: ${input.kind}`);
+  const parts = {
+    restaurant: clean(input.restaurantName),
+    minutes: Math.round(input.minutes),
+    amount: input.kind === 'DISPATCHED' && input.amount ? formatAmount(input.amount) : '',
+  };
+  return input.kind === 'DISPATCHED' ? t.dispatched(parts) : t.delayed(parts);
+}
+
 const SUPPORTED_LANGUAGES = Object.keys(TEMPLATES);
 
 /**
@@ -118,4 +161,4 @@ function render(input) {
   throw new Error(`Unsupported message kind: ${input.kind}`);
 }
 
-module.exports = { render, formatDate, formatTime, clean, SUPPORTED_LANGUAGES };
+module.exports = { render, renderNotice, formatDate, formatTime, clean, NOTICE_KINDS, SUPPORTED_LANGUAGES };

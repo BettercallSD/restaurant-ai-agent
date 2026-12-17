@@ -27,6 +27,7 @@
     freshOrders: new Set(),
     alertSound: false,
     messageFilter: 'ALL',
+    noticeKind: 'DISPATCHED',
     knownFinishedMessages: new Set(),
     finishedBaselineDone: false,
   };
@@ -269,7 +270,15 @@
     { key: 'FAILED', label: 'Failed', statuses: 'FAILED', count: (c) => c.FAILED },
     { key: 'REPLACED', label: 'Replaced', statuses: 'SUPERSEDED', count: (c) => c.SUPERSEDED },
   ];
+  const MESSAGE_KIND_LABEL = { CONFIRMATION: 'Confirmation', REMINDER: 'Reminder', DISPATCHED: 'Order dispatched', DELAYED: 'Order delayed' };
+  const VIA_LABEL = { SMS: 'text', WHATSAPP: 'WhatsApp', CALL: 'call', OTHER: 'another app' };
   const messagePill = (status) => el('span', { text: MESSAGE_STATUS_LABEL[status] || status, className: `pill pill-${STATUS_TONE[status] || 'neutral'}` });
+
+  /** "Sent Dec 17, 5:47 PM", or "Sent by hand via WhatsApp, ..." for a quick notice. */
+  function sentLine(m) {
+    const when = formatDateTime(m.sentAt);
+    return m.manual && m.sentVia ? `Sent by hand via ${VIA_LABEL[m.sentVia] || m.sentVia} · ${when}` : `Sent ${when}`;
+  }
 
   /** The text or call script, plus the last provider error and attempt count once something has been tried. */
   function messageCell(m) {
@@ -318,16 +327,146 @@
     const rows = messages.map((m) =>
       el('tr', {}, [
         td(el('div', {}, [el('strong', { text: m.guestName || 'Guest' }), el('div', { className: 'muted', text: m.toPhone })])),
-        td(`${m.bookingDate} ${formatTime(m.bookingTime)} · ${m.partySize} ${m.partySize === 1 ? 'guest' : 'guests'}`),
+        td(m.manual ? el('span', { className: 'muted', text: 'Quick notice' }) : `${m.bookingDate} ${formatTime(m.bookingTime)} · ${m.partySize} ${m.partySize === 1 ? 'guest' : 'guests'}`),
         td(`${m.sendAt.slice(0, 10)} ${formatTime(m.sendAt.slice(11))}`),
         ...(callsOn() ? [td(m.channel === 'VOICE' ? 'Call' : 'Text')] : []),
-        td(m.kind === 'CONFIRMATION' ? 'Confirmation' : 'Reminder'),
-        td(el('div', {}, [messagePill(m.status), ...(m.sentAt ? [el('div', { className: 'muted', text: `Sent ${formatDateTime(m.sentAt)}` })] : [])])),
+        td(MESSAGE_KIND_LABEL[m.kind] || m.kind),
+        td(el('div', {}, [messagePill(m.status), ...(m.sentAt ? [el('div', { className: 'muted', text: sentLine(m) })] : [])])),
         td(messageCell(m), 'wrap'),
       ])
     );
     fillTable('messages-body', 'messages-empty', rows);
     $('messages-empty').textContent = state.messageFilter === 'ALL' ? 'No messages yet.' : 'Nothing in this list.';
+  }
+
+  // --- notify: quick notices that staff send by hand from the restaurant's own phone ---
+  // The server writes the wording and keeps the record. Each button below is a plain link (sms:,
+  // https://wa.me/..., tel:) so the phone opens its own app straight from the tap; that is also what
+  // keeps phone browsers from blocking it. Tapping records "handed off". We can't see whether the
+  // staff member pressed Send in the other app, so the record says what we know and no more.
+  const waDigits = (phone) => phone.replace(/\D/g, '');
+  function handoffLinks(m) {
+    const text = encodeURIComponent(m.body);
+    return [
+      { via: 'SMS', label: 'Text', href: `sms:${m.toPhone}?&body=${text}` },
+      { via: 'WHATSAPP', label: 'WhatsApp', href: `https://wa.me/${waDigits(m.toPhone)}?text=${text}`, external: true },
+      { via: 'CALL', label: 'Call', href: `tel:${m.toPhone}` },
+    ];
+  }
+
+  async function recordHandoff(id, via) {
+    try {
+      await api(`/restaurants/${state.restaurantId}/messages/${id}/mark-sent`, { method: 'POST', body: JSON.stringify({ via }) });
+    } catch (err) {
+      if (err instanceof SessionExpired) return signOut('Your session expired. Please sign in again.');
+      showToast({ kind: 'error', icon: 'alert', title: 'Could not record it', message: err.message, duration: 10000 });
+    }
+    await refresh();
+  }
+
+  async function discardNotice(id, button) {
+    button.disabled = true;
+    try {
+      await api(`/restaurants/${state.restaurantId}/messages/${id}/discard`, { method: 'POST' });
+    } catch (err) {
+      if (err instanceof SessionExpired) return signOut('Your session expired. Please sign in again.');
+      showToast({ kind: 'error', icon: 'alert', title: 'Could not discard', message: err.message, duration: 10000 });
+    }
+    await refresh();
+  }
+
+  async function copyNotice(m, button) {
+    try {
+      await navigator.clipboard.writeText(m.body);
+    } catch {
+      showToast({ kind: 'error', icon: 'alert', title: 'Could not copy', message: 'This browser blocked copying. Select the text and copy it by hand.', duration: 10000 });
+      return;
+    }
+    button.textContent = 'Copied';
+    await recordHandoff(m.id, 'OTHER');
+  }
+
+  function noticeCard(m) {
+    const links = handoffLinks(m).map((l) => {
+      const a = el('a', { text: l.label, className: 'btn-action btn-small', attrs: { href: l.href } });
+      if (l.external) { a.setAttribute('target', '_blank'); a.setAttribute('rel', 'noopener noreferrer'); }
+      a.addEventListener('click', () => { recordHandoff(m.id, l.via); });
+      return a;
+    });
+    const copy = actionButton('Copy', 'btn-small', (button) => copyNotice(m, button));
+    const discard = actionButton('Discard', 'btn-link danger', (button) => discardNotice(m.id, button));
+    return el('div', { className: 'notice-card' }, [
+      el('div', { className: 'order-head' }, [
+        el('strong', { text: m.guestName || m.toPhone }),
+        el('span', { className: 'muted', text: m.guestName ? m.toPhone : MESSAGE_KIND_LABEL[m.kind] }),
+      ]),
+      el('p', { className: 'notice-body', text: m.body }),
+      el('div', { className: 'order-actions' }, [...links, copy, discard]),
+    ]);
+  }
+
+  async function loadNotices() {
+    const { messages } = await api(`/restaurants/${state.restaurantId}/messages?manual=true&status=READY,SENT`);
+    const waiting = messages.filter((m) => m.status === 'READY');
+    const handedOff = messages.filter((m) => m.status === 'SENT').slice(0, 20);
+    $('notice-ready').replaceChildren(...waiting.map(noticeCard));
+    $('notice-ready-empty').hidden = waiting.length > 0;
+    $('tab-notify-button').replaceChildren(
+      document.createTextNode('Notify'),
+      ...(waiting.length > 0 ? [el('span', { className: 'tab-badge tab-badge-soft', text: waiting.length, attrs: { 'aria-label': `${waiting.length} waiting to be sent` } })] : [])
+    );
+    $('notice-sent').replaceChildren(...handedOff.map(handoffItem));
+    $('notice-sent-empty').hidden = handedOff.length > 0;
+  }
+
+  /** One handed-off message, as a block rather than a table row so it wraps on a phone. */
+  function handoffItem(m) {
+    const kind = MESSAGE_KIND_LABEL[m.kind] || m.kind;
+    return el('div', { className: 'handoff-item' }, [
+      el('div', { className: 'order-head' }, [el('strong', { text: m.guestName || m.toPhone }), el('span', { className: 'muted', text: sentLine(m) })]),
+      el('div', { className: 'muted', text: m.guestName ? `${kind} · ${m.toPhone}` : kind }),
+      el('p', { className: 'notice-body', text: m.body }),
+    ]);
+  }
+
+  function setNoticeKind(kind) {
+    state.noticeKind = kind;
+    document.querySelectorAll('#notify-kind .seg').forEach((b) => {
+      const on = b.dataset.kind === kind;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', String(on));
+    });
+    $('notify-amount-field').hidden = kind !== 'DISPATCHED';
+    $('notify-minutes-label').textContent = kind === 'DISPATCHED' ? 'Arrives in (minutes)' : 'Extra minutes needed';
+  }
+
+  function showNoticeError(message) {
+    $('notify-error').textContent = message || '';
+    $('notify-error').hidden = !message;
+  }
+
+  async function submitNotice(event) {
+    event.preventDefault();
+    showNoticeError('');
+    const minutes = Number($('notify-minutes').value);
+    const amountText = $('notify-amount').value.trim();
+    const body = { phone: $('notify-phone').value.trim(), kind: state.noticeKind, minutes };
+    const name = $('notify-name').value.trim();
+    if (name) body.name = name;
+    if (state.noticeKind === 'DISPATCHED' && amountText) body.amount = Number(amountText);
+    if (!body.phone) return showNoticeError('Enter the customer\'s phone number.');
+    if (!Number.isInteger(minutes) || minutes < 1) return showNoticeError('Enter the minutes as a whole number, 1 or more.');
+    try {
+      await api(`/restaurants/${state.restaurantId}/messages/quick`, { method: 'POST', body: JSON.stringify(body) });
+    } catch (err) {
+      if (err instanceof SessionExpired) return signOut('Your session expired. Please sign in again.');
+      return showNoticeError(err.message);
+    }
+    $('notify-phone').value = '';
+    $('notify-name').value = '';
+    $('notify-amount').value = '';
+    $('notify-phone').focus();
+    await refresh();
   }
 
   // --- orders ---
@@ -852,6 +991,7 @@
         aiAgentOn() ? loadCalls() : null,
         aiAgentOn() ? loadCallDetail() : null,
         loadMessages(),
+        loadNotices(),
         loadMessageEvents(),
       ]);
       showError('');
@@ -931,6 +1071,9 @@
     renderOrders();
   });
   $('export-orders').addEventListener('click', exportOrders);
+  $('notify-form').addEventListener('submit', submitNotice);
+  document.querySelectorAll('#notify-kind .seg').forEach((b) => b.addEventListener('click', () => setNoticeKind(b.dataset.kind)));
+  setNoticeKind('DISPATCHED');
   $('alert-toggle').addEventListener('click', () => setAlertSound(!state.alertSound, { announce: true }));
   try { setAlertSound(localStorage.getItem(SOUND_KEY) === '1'); } catch { setAlertSound(false); }
   // After a reload the browser keeps sound locked until the page is touched once.

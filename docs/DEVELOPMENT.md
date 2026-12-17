@@ -368,6 +368,10 @@ orchestration) are deferred until the pitch is approved.
 - The red number on the Messages tab now counts failed texts nobody has looked at yet: opening the
   Failed list clears it for everyone (`acknowledged_at`, `POST .../messages/acknowledge-failed`), a new
   failure brings it back. 239/239 tests passing.
+- Quick notify (a Notify tab for delivery notices, handed off by hand from the restaurant's own phone
+  through sms: / WhatsApp / tel: links) and the staff endpoints behind it: `POST .../messages/quick`,
+  `.../messages/:id/mark-sent`, `.../messages/:id/discard`. Migration `1767225614000_quick-notices.js`.
+  297/297 tests passing; see `MESSAGES.md`.
 
 ## Current task
 Pitch. Building the paid pieces (telephony, STT/TTS, LLM orchestration) waits on approval.

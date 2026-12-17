@@ -132,9 +132,9 @@ Confirmation / reminder text drafts. Nothing sends them yet (`MESSAGES.md`).
 |---|---|---|
 | id | uuid pk | |
 | restaurant_id | uuid fk → restaurants | cascade delete |
-| reservation_id | uuid fk → reservations | cascade delete |
+| reservation_id | uuid fk → reservations, nullable | cascade delete. Empty only for a quick notice (`manual`); a check constraint (`message_drafts_booking_or_manual`) refuses an automatic draft without one |
 | customer_id | uuid fk → customers | cascade delete |
-| kind | text | `CONFIRMATION` or `REMINDER` |
+| kind | text | `CONFIRMATION`, `REMINDER`, or for quick notices `DISPATCHED`, `DELAYED` |
 | channel | text default 'SMS' | `SMS` or `VOICE` (an automated call) |
 | to_phone | text | the customer's number for this booking |
 | language | text | `en` or `ne` |
@@ -145,6 +145,9 @@ Confirmation / reminder text drafts. Nothing sends them yet (`MESSAGES.md`).
 | last_error | text, nullable | why the last attempt failed |
 | sent_at | timestamptz, nullable | when a provider accepted it (set by the dispatcher; empty while nothing sends) |
 | acknowledged_at | timestamptz, nullable | when staff opened the Failed list and saw this failed text; cleared if it fails again. The red number on the tab counts failed texts where this is empty |
+| manual | boolean default false | true for a quick notice written by staff and handed off by hand; the automatic sender never claims one |
+| sent_via | text, nullable | how staff handed a quick notice off: `SMS`, `WHATSAPP`, `CALL`, `OTHER`. Records the tap, not delivery |
+| created_by | uuid fk → users, nullable | the staff member who wrote a quick notice |
 | send_at | timestamp (no zone) | restaurant-local wall-clock time, like reservation dates |
 | status | text default 'READY' | `READY`, `SENDING` (claimed, being sent), `SENT`, `FAILED`, `SUPERSEDED`; the drafting code sets READY and SUPERSEDED, the dispatcher the rest |
 Unique partial index `message_drafts_one_ready_per_kind` on (reservation_id, kind, channel) where

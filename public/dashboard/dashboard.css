@@ -255,3 +255,27 @@ td .row-actions { display: flex; gap: 6px; align-items: center; }
   50% { box-shadow: 0 0 0 6px rgba(91, 75, 219, 0); }
 }
 @media (prefers-reduced-motion: reduce) { .order-card-fresh { animation: none; box-shadow: 0 0 0 2px var(--brand); } }
+
+/* Notify tab: write a message, then hand it off by hand from the restaurant's own phone. */
+.notify-layout { display: grid; grid-template-columns: minmax(260px, 340px) 1fr; gap: 0; }
+.notify-form { display: grid; gap: 12px; align-content: start; padding: 14px 16px; border-right: 1px solid var(--border); }
+.notify-form h3, .notify-lists h3 { margin: 4px 0 0; font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.notify-form label { display: grid; gap: 6px; font-weight: 600; }
+.notify-form input { padding: 9px 10px; border: 1px solid var(--border); border-radius: 6px; width: 100%; }
+.notify-form .segmented .seg { flex: 1; }
+.notify-lists { padding: 14px 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; min-width: 0; }
+.notice-list { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); }
+.notice-card { display: flex; flex-direction: column; gap: 10px; background: var(--panel); border: 1px solid var(--border); border-left: 4px solid var(--brand); border-radius: 8px; padding: 12px; min-width: 0; }
+.notice-card .order-head strong, .notice-card .order-head span { min-width: 0; overflow-wrap: anywhere; }
+/* A long name or number wraps onto its own line instead of pushing the card wider than the screen. */
+.notice-card .order-head, .handoff-item .order-head { flex-wrap: wrap; }
+.handoff-list { display: grid; }
+.handoff-item { display: grid; gap: 4px; padding: 10px 0; border-top: 1px solid var(--border); min-width: 0; }
+.handoff-item .order-head strong, .handoff-item .order-head span { min-width: 0; overflow-wrap: anywhere; }
+.notice-body { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+a.btn-action { display: inline-block; text-decoration: none; border: 1px solid var(--brand); border-radius: 6px; line-height: 1.4; }
+.tab-badge-soft { background: var(--brand); }
+@media (max-width: 760px) {
+  .notify-layout { grid-template-columns: 1fr; }
+  .notify-form { border-right: none; border-bottom: 1px solid var(--border); }
+}

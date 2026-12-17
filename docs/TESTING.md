@@ -165,6 +165,16 @@ Also check that opening the page or changing the date never pops anything up, th
 Refresh button is never covered on a computer, that on a phone (about 390px wide) at most two toasts
 show at the top right, and that tapping or swiping a toast dismisses it.
 
+## Quick notify (manual, in a browser)
+Covered by `tests/unit/phoneNumber.test.js`, the quick-notice block in
+`tests/unit/messageTemplates.test.js` and `tests/integration/quickNotices.test.js` (writing, phone
+normalising, validation, staff-only, hand-off, double taps, conflicts, discard, tenant isolation,
+the automatic sender never claiming one). The links and layout are checked by hand in a browser:
+open the **Notify** tab, write a notice, and check that Text, WhatsApp and Call open the right app with
+the message filled in (on a real phone: not covered by the tests), that Copy puts the exact text on the
+clipboard, that the notice then moves to "Handed off recently" and shows in Messages as "Sent by hand
+via ...", and that on a phone-width screen nothing sticks out past the edge.
+
 ## Message drafts
 Covered in `tests/unit/messageTemplates.test.js`, `tests/unit/messageDraftService.test.js` and
 `tests/integration/messageDrafts.test.js`: wording (English and Nepali), table opt-in, name

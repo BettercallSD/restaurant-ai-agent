@@ -336,3 +336,17 @@ elements in code and no text is ever inserted as HTML.
 provider), browser or phone push notifications when the page is closed, live push from the server (it
 would need a persistent connection), and a per-restaurant setting for which events pop up.
 The dashboard must stay open on a visible screen.
+
+## Quick notify, sent from the restaurant's own phone
+- A **Notify** tab lets staff write a delivery notice ("order dispatched, about 40 minutes, total Rs 2,400"
+  or "running late") and hand it off with one tap through `sms:`, `https://wa.me/...` or `tel:` links, or
+  Copy. It uses the restaurant's own number and needs no provider, which is what the pilot restaurant
+  said they use (their own phone or WhatsApp). The tap is recorded in the same outbox
+  (`message_drafts`, `manual = true`, `sent_via`); delivery cannot be confirmed and the dashboard says
+  so. Fully automatic sending from their SIM or an unofficial WhatsApp tool was rejected (carrier and
+  WhatsApp terms risk, a number that can be banned). Official WhatsApp Business Platform sending is a
+  later step that needs business verification, templates and per-message cost.
+- A quick notice belongs to no booking (`reservation_id` is nullable, but only when `manual`), so the
+  automatic sender can never pick one up. Staff can discard one written by mistake.
+- The server writes the wording (so it is reviewable and testable); staff type only the phone number,
+  minutes and optional amount. 297/297 tests passing.
