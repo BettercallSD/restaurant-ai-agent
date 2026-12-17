@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Servora Dashboard</title>
+  <link rel="stylesheet" href="dashboard.css">
+</head>
+<body>
+  <section id="login-view" class="login" hidden>
+    <form id="login-form" class="login-card">
+      <div class="brand brand-lg"><span class="brand-mark">S</span> Servora</div>
+      <p class="muted">AI voice agent for hospitality. Staff sign in.</p>
+      <label>Email <input id="login-email" type="email" autocomplete="username" required></label>
+      <label>Password <input id="login-password" type="password" autocomplete="current-password" required></label>
+      <button type="submit" class="btn-primary">Sign in</button>
+      <p id="login-error" class="error" role="alert"></p>
+    </form>
+  </section>
+
+  <section id="app-view" hidden>
+    <header class="topbar">
+      <div class="brand"><span class="brand-mark">S</span> Servora</div>
+      <div class="restaurant">
+        <span id="restaurant-name"></span>
+        <span id="restaurant-meta" class="muted"></span>
+      </div>
+      <div class="controls">
+        <label class="date-picker">Date <input id="date-input" type="date"></label>
+        <span id="live-indicator" class="live" title="Refreshes every 15 seconds">● Live</span>
+        <button id="alert-toggle" type="button" aria-pressed="false" title="Play a chime when a new order arrives">Sound: off</button>
+        <button id="refresh-btn" type="button">Refresh</button>
+        <button id="logout-btn" type="button">Sign out</button>
+      </div>
+    </header>
+
+    <button id="new-order-banner" type="button" class="alert-banner" role="status" aria-live="polite" hidden></button>
+
+    <section class="stats">
+      <div class="stat"><span class="stat-label">Reservations</span><span id="stat-reservations" class="stat-value">–</span></div>
+      <div class="stat"><span class="stat-label">Guests</span><span id="stat-guests" class="stat-value">–</span></div>
+      <div class="stat"><span class="stat-label">Orders</span><span id="stat-orders" class="stat-value">–</span></div>
+      <div class="stat"><span class="stat-label">Order value</span><span id="stat-revenue" class="stat-value">–</span></div>
+      <div class="stat"><span class="stat-label">AI calls (recent)</span><span id="stat-calls" class="stat-value">–</span></div>
+    </section>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="reservations" role="tab">Reservations</button>
+      <button class="tab" data-tab="orders" role="tab">Orders</button>
+      <button class="tab" data-tab="calls" role="tab">AI Calls</button>
+      <button class="tab" data-tab="messages" role="tab">Messages</button>
+    </nav>
+
+    <main>
+      <section id="tab-reservations" class="tab-panel">
+        <table class="data">
+          <thead><tr><th>Time</th><th>Name</th><th>Phone</th><th class="num">Party</th><th>Tables</th><th>Status</th><th>Notes</th><th>Actions</th></tr></thead>
+          <tbody id="reservations-body"></tbody>
+        </table>
+        <p id="reservations-empty" class="empty" hidden>No reservations for this date yet.</p>
+      </section>
+
+      <section id="tab-orders" class="tab-panel" hidden>
+        <div class="toolbar">
+          <div id="order-filters" class="chips" role="group" aria-label="Filter orders by status"></div>
+          <input id="order-search" class="search" type="search" placeholder="Search name, phone or item" aria-label="Search orders" autocomplete="off">
+          <div class="segmented" role="group" aria-label="Order layout">
+            <button id="view-cards" type="button" class="seg active" aria-pressed="true">Cards</button>
+            <button id="view-table" type="button" class="seg" aria-pressed="false">Table</button>
+          </div>
+          <button id="export-orders" type="button" title="Download every order on the selected date as a CSV file">Export CSV</button>
+        </div>
+        <div id="orders-cards" class="cards"></div>
+        <table id="orders-table" class="data" hidden>
+          <thead><tr><th>Order</th><th>Placed</th><th>Name</th><th>Phone</th><th>Items</th><th class="num">Total</th><th>Status</th><th>Actions</th></tr></thead>
+          <tbody id="orders-body"></tbody>
+        </table>
+        <p id="orders-empty" class="empty" hidden>No orders for this date yet.</p>
+      </section>
+
+      <section id="tab-calls" class="tab-panel" hidden>
+        <div class="calls-layout">
+          <table class="data">
+            <thead><tr><th>Started</th><th>Caller</th><th>Status</th><th class="num">AI actions</th></tr></thead>
+            <tbody id="calls-body"></tbody>
+          </table>
+          <aside id="call-detail" class="call-detail">
+            <p class="muted">Select a call to see its transcript and every action the AI took.</p>
+          </aside>
+        </div>
+        <p id="calls-empty" class="empty" hidden>No calls yet.</p>
+      </section>
+
+      <section id="tab-messages" class="tab-panel" hidden>
+        <p class="muted note">Drafts only. Nothing is sent or called yet: these are the texts and call scripts a sender would deliver, listed by the date they are due.</p>
+        <table class="data">
+          <thead><tr><th>Due</th><th>Channel</th><th>Type</th><th>To</th><th>Status</th><th>Message / call script</th></tr></thead>
+          <tbody id="messages-body"></tbody>
+        </table>
+        <p id="messages-empty" class="empty" hidden>No message drafts due on this date.</p>
+      </section>
+    </main>
+    <p id="app-error" class="error banner" role="alert" hidden></p>
+  </section>
+
+  <script src="dashboard.js"></script>
+</body>
+</html>
