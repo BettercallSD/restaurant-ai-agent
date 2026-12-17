@@ -2,8 +2,16 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#5b4bdb">
+  <meta name="application-name" content="Servora">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Servora">
   <title>Servora Dashboard</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-180.png">
   <link rel="stylesheet" href="dashboard.css">
 </head>
 <body>
@@ -24,6 +32,10 @@
       <div class="restaurant">
         <span id="restaurant-name"></span>
         <span id="restaurant-meta" class="muted"></span>
+      </div>
+      <div class="global-search">
+        <input id="global-search" type="search" placeholder="Search guests, bookings, orders (#12)" maxlength="50" autocomplete="off" aria-label="Search guests, bookings and orders">
+        <div id="search-results" class="search-results" hidden></div>
       </div>
       <div class="controls">
         <label class="date-picker">Date <input id="date-input" type="date"></label>
@@ -48,11 +60,22 @@
       <button id="tab-calls-button" class="tab" data-tab="calls" role="tab" hidden>AI Calls</button>
       <button id="tab-notify-button" class="tab" data-tab="notify" role="tab">Notify</button>
       <button id="tab-messages-button" class="tab" data-tab="messages" role="tab">Messages</button>
+      <button id="tab-customers-button" class="tab" data-tab="customers" role="tab">Customers</button>
+      <button id="tab-insights-button" class="tab" data-tab="insights" role="tab">Insights</button>
     </nav>
 
     <main>
       <section id="tab-reservations" class="tab-panel">
-        <table class="data">
+        <div class="toolbar">
+          <div class="segmented" role="group" aria-label="How to show bookings">
+            <button id="resv-view-list" type="button" class="seg active" aria-pressed="true">List</button>
+            <button id="resv-view-board" type="button" class="seg" aria-pressed="false">Tables</button>
+          </div>
+          <span class="spacer"></span>
+          <button id="print-day" type="button">Print day sheet</button>
+        </div>
+        <div id="table-board" class="table-board" hidden></div>
+        <table id="reservations-table" class="data">
           <thead><tr><th>Time</th><th>Name</th><th>Phone</th><th class="num">Party</th><th>Tables</th><th>Status</th><th>Notes</th><th>Actions</th></tr></thead>
           <tbody id="reservations-body"></tbody>
         </table>
@@ -118,6 +141,38 @@
         </div>
       </section>
 
+      <section id="tab-customers" class="tab-panel" hidden>
+        <div class="toolbar">
+          <input id="customer-search" class="search" type="search" placeholder="Search name or phone" maxlength="50" aria-label="Search guests" autocomplete="off">
+          <div class="chips"><button id="customer-vip-filter" type="button" class="chip" aria-pressed="false">VIP only</button></div>
+        </div>
+        <div class="customers-layout">
+          <div class="customers-list">
+            <div id="customers-body" class="customer-rows"></div>
+            <p id="customers-empty" class="empty" hidden>No guests yet. They appear here after their first booking or order.</p>
+          </div>
+          <aside id="customer-detail" class="customer-detail" hidden aria-label="Guest details"></aside>
+        </div>
+      </section>
+
+      <section id="tab-insights" class="tab-panel" hidden>
+        <div class="toolbar">
+          <div id="insight-range" class="segmented" role="group" aria-label="Time range">
+            <button type="button" class="seg" data-days="1" aria-pressed="false">Today</button>
+            <button type="button" class="seg active" data-days="7" aria-pressed="true">7 days</button>
+            <button type="button" class="seg" data-days="30" aria-pressed="false">30 days</button>
+          </div>
+          <span id="insight-range-label" class="muted"></span>
+        </div>
+        <div id="insight-tiles" class="insight-tiles"></div>
+        <div class="insight-charts">
+          <div><h4>Busiest hours</h4><div id="chart-hours" class="bars"></div></div>
+          <div><h4>By weekday</h4><div id="chart-weekdays" class="bars"></div></div>
+          <div><h4>Bookings by result</h4><div id="chart-status" class="bars"></div></div>
+        </div>
+        <p class="muted note">Counts only, from this app's own records. Money, billing and revenue stay in your till or POS. Rates need a few results before they mean much.</p>
+      </section>
+
       <section id="tab-messages" class="tab-panel" hidden>
         <div class="toolbar">
           <div id="message-filters" class="chips" role="group" aria-label="Filter messages by status"></div>
@@ -132,6 +187,9 @@
     </main>
     <p id="app-error" class="error banner" role="alert" hidden></p>
   </section>
+
+  <!-- Filled in only while printing (see printNode in dashboard.js); hidden on screen. -->
+  <div id="print-area" class="print-area" aria-hidden="true"></div>
 
   <div id="toasts" class="toasts" role="region" aria-label="Notifications"></div>
 

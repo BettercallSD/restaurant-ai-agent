@@ -11,6 +11,8 @@ const { isUniqueViolation } = require('../utils/pgErrors');
 
 const formatOrder = (order, items) => ({
   id: order.id,
+  orderNumber: order.orderNumber,
+  orderDate: order.orderDate,
   status: order.status,
   reservationId: order.reservationId,
   items: items.map((item) => ({

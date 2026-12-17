@@ -38,20 +38,25 @@ const {
  *
  * Providers must not log the phone number or message text.
  */
-async function dispatchDue(provider, { now = new Date(), limit = 20 } = {}) {
+async function dispatchDue(provider, { now = new Date(), limit = 20, onlyEnabled = false } = {}) {
   if (!provider || typeof provider.send !== 'function' || !Array.isArray(provider.channels) || provider.channels.length === 0) {
     throw new Error('A provider needs a send function and a non-empty channels list.');
   }
 
+  // With `onlyEnabled`, only restaurants that switched automatic sending on are touched, and drafts
+  // for bookings that already started are retired instead of sent. The scheduler always passes it.
+  const expired = onlyEnabled ? await messageDraftRepository.expireStarted({ now }) : 0;
   const claimed = await messageDraftRepository.claimDue({
     channels: provider.channels,
     now,
     limit,
     windowStart: CALL_WINDOW_START,
     windowEnd: CALL_WINDOW_END,
+    onlyEnabled,
   });
 
   const summary = { claimed: claimed.length, sent: 0, retried: 0, failed: 0 };
+  if (onlyEnabled) summary.expired = expired;
   for (const draft of claimed) {
     let result;
     try {
@@ -74,7 +79,7 @@ async function dispatchDue(provider, { now = new Date(), limit = 20 } = {}) {
     }
   }
 
-  if (summary.claimed > 0) logger.info({ provider: provider.name, ...summary }, 'dispatched due notifications');
+  if (summary.claimed > 0 || summary.expired > 0) logger.info({ provider: provider.name, ...summary }, 'dispatched due notifications');
   return summary;
 }
 

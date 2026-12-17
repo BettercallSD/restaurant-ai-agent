@@ -1,5 +1,5 @@
 const { z } = require('zod');
-const { dateStr } = require('./common');
+const { dateStr, noNul, NUL_MESSAGE } = require('./common');
 const { checkPhone } = require('../services/phoneNumber');
 const { NOTICE_KINDS } = require('../services/messageTemplates');
 
@@ -38,7 +38,7 @@ const quickNoticeSchema = z.object({
       }
       return result.phone;
     }),
-  name: z.string().trim().max(60).optional(),
+  name: z.string().trim().max(60).refine(noNul, NUL_MESSAGE).optional(),
   kind: z.enum(NOTICE_KINDS),
   minutes: z.number().int().min(1, 'minutes must be at least 1').max(240, 'minutes cannot be more than 240'),
   amount: z.number().int().min(1, 'amount must be at least 1').max(10000000, 'amount is too large').optional(),

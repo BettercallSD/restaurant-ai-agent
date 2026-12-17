@@ -31,6 +31,7 @@ The tenant root.
 | reminder_lead_minutes | integer not null default 180 | 15 to 1440 |
 | ai_agent_enabled | boolean not null default false | show the dashboard's AI Calls tab; the AI phone agent is on hold (`DECISIONS.md`). Hides UI only |
 | confirmation_call_enabled | boolean not null default false | also draft an automated confirmation call per table booking (`MESSAGES.md`) |
+| auto_send_enabled | boolean not null default false | the safety catch for automatic sending: the sender only works on restaurants where this is true (`MESSAGES.md`, `DEPLOY.md`) |
 | order_flow | text not null default 'SIMPLE' | `SIMPLE` (New → Done) or `FULL` (New → Accepted → Cooking → Completed); see `DECISIONS.md` |
 
 ### `users`
@@ -94,6 +95,8 @@ authenticated by construction).
 | restaurant_id | uuid fk → restaurants | |
 | phone | text not null | |
 | name | text | |
+| is_vip | boolean default false | staff-set VIP flag (Customers tab). Staff only: never read or written by the AI tool layer |
+| notes | text, nullable, max 500 | a private staff note (allergies, favourite table). Staff only |
 | unique(restaurant_id, phone) | | |
 
 ### `reservations`
@@ -164,7 +167,21 @@ status = 'READY': at most one waiting draft of each kind per channel per reserva
 | subtotal_cents | int not null | sum of line items, computed by the backend, never client-supplied |
 | total_cents | int not null | subtotal (+ tax/service in future; v1: equal to subtotal) |
 | idempotency_key | text | |
+| order_number | int not null | the short number staff say aloud (#1, #2, ...), counted per restaurant per local day |
+| order_date | date not null | the restaurant's local calendar day the order was made; with `order_number` it is unique per restaurant |
 | unique(restaurant_id, idempotency_key) | | |
+| unique(restaurant_id, order_date, order_number) | | |
+
+### `order_counters`
+One row per restaurant per day holding the last order number given out. An order takes the next number
+with `INSERT ... ON CONFLICT DO UPDATE` inside its own transaction, which locks the row: orders made at the
+same moment queue and never share a number, and an order that fails gives its number back.
+| column | type | notes |
+|---|---|---|
+| restaurant_id | uuid fk → restaurants | cascade delete |
+| order_date | date | restaurant-local day |
+| last_number | int | |
+| primary key (restaurant_id, order_date) | | |
 
 ### `order_items`
 | column | type | notes |

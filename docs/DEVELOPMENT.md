@@ -371,7 +371,11 @@ orchestration) are deferred until the pitch is approved.
 - Quick notify (a Notify tab for delivery notices, handed off by hand from the restaurant's own phone
   through sms: / WhatsApp / tel: links) and the staff endpoints behind it: `POST .../messages/quick`,
   `.../messages/:id/mark-sent`, `.../messages/:id/discard`. Migration `1767225614000_quick-notices.js`.
-  321/321 tests passing; see `MESSAGES.md`.
+  387/387 tests passing; see `MESSAGES.md`.
+- Automatic texts through an n8n webhook, Supabase readiness and a Render blueprint: `src/services/n8nProvider.js`,
+  `notificationScheduler.js`, per-restaurant `auto_send_enabled` (migration `1767225617000`), the claim query skips
+  bookings that already started, `scripts/lockPublicApi.js` (`npm run db:lock-api`), `integrations/n8n/` (an importable
+  workflow, dry run by default), `render.yaml`, `docs/DEPLOY.md`. 451/451 tests passing. Untested against the real services.
 
 ## Current task
 Pitch. Building the paid pieces (telephony, STT/TTS, LLM orchestration) waits on approval.

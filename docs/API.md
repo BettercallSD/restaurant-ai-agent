@@ -45,7 +45,7 @@ create/modify/cancel).
   or 409 `RESERVATION_UNAVAILABLE` with an `alternatives` array.
 - `GET /restaurants/:restaurantId/reservations?date=YYYY-MM-DD` — **staff only** (an AI session
   token gets 403). Dashboard list, `date` optional:
-  `{ success, reservations: [{ id, date, time, partySize, status, specialRequests, customer: { name, phone }, tables: ['T3'] }] }`
+  `{ success, reservations: [{ id, date, time, durationMinutes, partySize, status, specialRequests, customer: { id, name, phone }, tables: ['T3'], tableIds: ['…'] }] }`
 - `GET /restaurants/:restaurantId/reservations/:reservationId`
 - `PATCH /restaurants/:restaurantId/reservations/:reservationId` — any of `{ date, time, partySize }`
 - `POST /restaurants/:restaurantId/reservations/:reservationId/status` — **staff only**. Record
@@ -60,10 +60,13 @@ Same auth/rate-limit model as reservations.
 - `POST /restaurants/:restaurantId/orders` — requires `Idempotency-Key` header.
   Body: `{ customer: { phone, name? }, items: [{ menuItemId, quantity }], reservationId? }`
   (`menuItemId`/`reservationId` must be valid UUIDs; `quantity` 1-20).
-  → 201 `{ success, order: { id, status, reservationId, items, subtotalCents, totalCents } }`
+  → 201 `{ success, order: { id, orderNumber, orderDate, status, reservationId, items, subtotalCents, totalCents } }`.
+  `orderNumber` is the short number staff say aloud (#1, #2, ...), counted per restaurant per local
+  day (`orderDate`) and restarting each day. It is allocated inside the order's own transaction, so two orders
+  never share one and a failed order leaves no gap.
 - `GET /restaurants/:restaurantId/orders?date=YYYY-MM-DD` — **staff only**. Newest first; `date`
   (optional) is the order's creation day in the restaurant's own timezone:
-  `{ success, orders: [{ id, reservationId, status, subtotalCents, totalCents, createdAt, customer: { name, phone }, tables: ['T3'], items: [{ menuItemId, name, quantity, unitPriceCents, lineTotalCents }] }] }`
+  `{ success, orders: [{ id, orderNumber, orderDate, reservationId, status, subtotalCents, totalCents, createdAt, customer: { name, phone }, tables: ['T3'], items: [{ menuItemId, name, quantity, unitPriceCents, lineTotalCents }] }] }`
   (`tables` are the labels of the linked booking's tables, empty when the order has no booking.)
 - `GET /restaurants/:restaurantId/orders/:orderId`
 - `PATCH /restaurants/:restaurantId/orders/:orderId` — `{ items: [...] }` (full replacement, only while `PENDING`)
@@ -138,13 +141,49 @@ can involve several tool calls). Every call is logged to `ai_actions`, success o
   everyone using that restaurant's dashboard. → `{ success, acknowledged }`. A text that fails again
   later is unseen again.
 
+## Restaurant info: automatic sending
+`GET /restaurants/:restaurantId` also returns `autoSendEnabled` (false by default). The server never sends anything to anyone on its
+own unless `N8N_WEBHOOK_URL` is configured **and** this flag is true for the restaurant (`docs/DEPLOY.md`, `docs/MESSAGES.md`).
+
+## Customers — staff only
+Names, phone numbers, the VIP flag and private notes. Every route refuses an AI session token (403).
+- `GET /restaurants/:restaurantId/customers?q=&vip=true&limit=` — guests of this restaurant, most
+  recently active first. `q` matches name or phone (case-insensitive; `%` and `_` are plain text),
+  `vip=true` lists only VIPs, `limit` 1-200 (default 100).
+  → `{ success, customers: [{ id, name, phone, isVip, notes, bookings, visits, noShows, cancellations, orders, lastBookingDate, lastOrderDate, createdAt }] }`
+  (`visits` = bookings marked COMPLETED).
+- `GET /restaurants/:restaurantId/customers/:customerId` → `{ success, customer, reservations, orders, messages }`
+  (the latest 10 bookings, 10 orders and 5 messages). 404 for a guest of another restaurant.
+- `PATCH /restaurants/:restaurantId/customers/:customerId` — `{ isVip?, notes? (max 500), name? (max 80) }`, at
+  least one. An empty string clears the note or name. The audit log records which fields changed, never the note.
+
+## Insights — staff only
+`GET /restaurants/:restaurantId/insights?days=1|7|30` (default 7). Counts for the restaurant's own calendar
+days, ending today. No money is summed: billing and revenue stay in the restaurant's till or POS.
+→ `{ success, insights: { range: { from, to, days }, bookings: { total, byStatus, guests, averagePartySize, noShowRate, cancellationRate },
+busiestHours: [{ hour, bookings }], byWeekday: [{ weekday, bookings }], orders: { total, byStatus }, messages: { byStatus, sent, pending, failed, quickNoticesHandedOff }, newGuests } }`.
+`noShowRate` is no-shows out of bookings that have a result (came or did not come), and is `null` when there are none.
+
+## Search — staff only
+`GET /restaurants/:restaurantId/search?q=` — one query across guests, bookings and orders, any date; at most 8 of each.
+`#12` finds order number 12 only; plain digits are both an order number and a phone fragment; other text (2+
+characters, max 50) searches names, phone numbers, booking notes and menu items. Rate-limited to 60 a minute.
+→ `{ success, customers, reservations, orders }`.
+
+## Any endpoint: null characters
+A request containing a null character (`\u0000`) anywhere in its body, query or path is refused with a `400`
+`VALIDATION_ERROR` before it reaches the database (Postgres cannot store one and used to answer with a 500).
+
 ## Staff dashboard (web page)
 `GET /dashboard/` serves the staff dashboard (`public/dashboard/`), and `GET /` redirects there.
 It's static HTML/JS that signs in with `POST /auth/login` and reads the staff-only list endpoints
 above (reservations, orders, message drafts, and AI calls when `aiAgentEnabled` is on). Orders can be viewed as cards or a
 table, filtered by status, searched and exported to CSV, with a new-order alert (banner, page-title
 count, optional chime); staff move orders and bookings along with
-buttons that call the status endpoints. Served with a strict same-origin Content-Security-Policy and `X-Frame-Options: DENY`.
+buttons that call the status endpoints. Other tabs: **Notify** (quick notices), **Customers**, **Insights**; a
+search box in the header; a **Tables** board on Reservations; Print for an order ticket and a day sheet of bookings.
+On a phone the tabs become a bottom bar, and the page can be added to the home screen
+(`manifest.webmanifest`, icons, and a service worker that caches nothing). Served with a strict same-origin Content-Security-Policy and `X-Frame-Options: DENY`.
 
 ## Not yet built
 - `POST`/`PATCH` on tables and menu items (staff-only; the auth mechanism exists, the endpoints

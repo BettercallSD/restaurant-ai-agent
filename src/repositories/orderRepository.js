@@ -1,7 +1,11 @@
 const { pool } = require('../db/pool');
 
+const ORDER_COLUMNS = 'id, restaurant_id, customer_id, reservation_id, status, subtotal_cents, total_cents, idempotency_key, order_number, order_date::text AS order_date';
+
 const mapOrder = (row) => ({
   id: row.id,
+  orderNumber: row.order_number,
+  orderDate: row.order_date,
   restaurantId: row.restaurant_id,
   customerId: row.customer_id,
   reservationId: row.reservation_id,
@@ -24,11 +28,22 @@ async function insert(
   { restaurantId, customerId, reservationId, subtotalCents, totalCents, idempotencyKey, status },
   client
 ) {
+  // Take the next number for the restaurant's local day. The counter row is locked until this
+  // transaction ends, so concurrent orders queue here and never share a number.
+  const counter = await client.query(
+    `INSERT INTO order_counters (restaurant_id, order_date, last_number)
+     VALUES ($1, (now() AT TIME ZONE (SELECT timezone FROM restaurants WHERE id = $1))::date, 1)
+     ON CONFLICT (restaurant_id, order_date)
+     DO UPDATE SET last_number = order_counters.last_number + 1
+     RETURNING order_date::text AS order_date, last_number`,
+    [restaurantId]
+  );
+  const { order_date: orderDate, last_number: orderNumber } = counter.rows[0];
   const result = await client.query(
-    `INSERT INTO orders (restaurant_id, customer_id, reservation_id, status, subtotal_cents, total_cents, idempotency_key)
-     VALUES ($1, $2, $3, $4, $5, $6, $7)
-     RETURNING id, restaurant_id, customer_id, reservation_id, status, subtotal_cents, total_cents, idempotency_key`,
-    [restaurantId, customerId, reservationId ?? null, status, subtotalCents, totalCents, idempotencyKey ?? null]
+    `INSERT INTO orders (restaurant_id, customer_id, reservation_id, status, subtotal_cents, total_cents, idempotency_key, order_number, order_date)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::date)
+     RETURNING ${ORDER_COLUMNS}`,
+    [restaurantId, customerId, reservationId ?? null, status, subtotalCents, totalCents, idempotencyKey ?? null, orderNumber, orderDate]
   );
   return mapOrder(result.rows[0]);
 }
@@ -65,7 +80,7 @@ async function findItemsByOrderId(orderId, executor = pool) {
 async function findByIdempotencyKey(restaurantId, idempotencyKey, executor = pool) {
   if (!idempotencyKey) return null;
   const result = await executor.query(
-    `SELECT id, restaurant_id, customer_id, reservation_id, status, subtotal_cents, total_cents, idempotency_key
+    `SELECT ${ORDER_COLUMNS}
      FROM orders
      WHERE restaurant_id = $1 AND idempotency_key = $2`,
     [restaurantId, idempotencyKey]
@@ -75,7 +90,7 @@ async function findByIdempotencyKey(restaurantId, idempotencyKey, executor = poo
 
 async function findByIdForRestaurant(id, restaurantId, executor = pool) {
   const result = await executor.query(
-    `SELECT id, restaurant_id, customer_id, reservation_id, status, subtotal_cents, total_cents, idempotency_key
+    `SELECT ${ORDER_COLUMNS}
      FROM orders
      WHERE id = $1 AND restaurant_id = $2`,
     [id, restaurantId]
@@ -93,7 +108,7 @@ async function updateStatus(id, restaurantId, status, client, expectedStatus = n
     `UPDATE orders
      SET status = $3
      WHERE id = $1 AND restaurant_id = $2 AND ($4::text IS NULL OR status = $4)
-     RETURNING id, restaurant_id, customer_id, reservation_id, status, subtotal_cents, total_cents, idempotency_key`,
+     RETURNING ${ORDER_COLUMNS}`,
     [id, restaurantId, status, expectedStatus]
   );
   return result.rows[0] ? mapOrder(result.rows[0]) : null;
@@ -104,7 +119,7 @@ async function updateTotals(id, restaurantId, { subtotalCents, totalCents }, cli
     `UPDATE orders
      SET subtotal_cents = $3, total_cents = $4
      WHERE id = $1 AND restaurant_id = $2
-     RETURNING id, restaurant_id, customer_id, reservation_id, status, subtotal_cents, total_cents, idempotency_key`,
+     RETURNING ${ORDER_COLUMNS}`,
     [id, restaurantId, subtotalCents, totalCents]
   );
   return result.rows[0] ? mapOrder(result.rows[0]) : null;
@@ -116,7 +131,7 @@ async function updateTotals(id, restaurantId, { subtotalCents, totalCents }, cli
  */
 async function listForDashboard(restaurantId, timezone, { date } = {}, executor = pool) {
   const orders = await executor.query(
-    `SELECT o.id, o.reservation_id, o.status, o.subtotal_cents, o.total_cents, o.created_at,
+    `SELECT o.id, o.order_number, o.order_date::text AS order_date, o.reservation_id, o.status, o.subtotal_cents, o.total_cents, o.created_at,
             c.name AS customer_name, c.phone AS customer_phone,
             COALESCE(
               (SELECT array_agg(t.label ORDER BY t.label)
@@ -155,6 +170,8 @@ async function listForDashboard(restaurantId, timezone, { date } = {}, executor 
 
   return orders.rows.map((row) => ({
     id: row.id,
+    orderNumber: row.order_number,
+    orderDate: row.order_date,
     reservationId: row.reservation_id,
     status: row.status,
     subtotalCents: row.subtotal_cents,

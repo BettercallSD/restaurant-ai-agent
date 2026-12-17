@@ -77,7 +77,18 @@ const aiToolLimiter = rateLimit({
   handler: jsonRateLimitResponse,
 });
 
+// The dashboard search box asks as you type (after a short pause). One a second on average is plenty
+// for a person and still slows a script that tries to walk the whole guest list. Staff only.
+const searchLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: jsonRateLimitResponse,
+});
+
 module.exports = {
+  searchLimiter,
   publicReadLimiter,
   authLimiter,
   sessionCreateLimiter,

@@ -141,9 +141,10 @@ async function updateSchedule(id, restaurantId, { partySize, date, time, duratio
 /** Dashboard list: one row per reservation with customer details and assigned table labels. */
 async function listForDashboard(restaurantId, { date } = {}, executor = pool) {
   const result = await executor.query(
-    `SELECT r.id, r.reservation_date, r.reservation_time, r.party_size, r.status, r.special_requests,
-            c.name AS customer_name, c.phone AS customer_phone,
-            COALESCE(array_agg(t.label ORDER BY t.label) FILTER (WHERE t.id IS NOT NULL), '{}') AS table_labels
+    `SELECT r.id, r.reservation_date, r.reservation_time, r.duration_minutes, r.party_size, r.status, r.special_requests,
+            c.id AS customer_id, c.name AS customer_name, c.phone AS customer_phone,
+            COALESCE(array_agg(t.label ORDER BY t.label) FILTER (WHERE t.id IS NOT NULL), '{}') AS table_labels,
+            COALESCE(array_agg(t.id ORDER BY t.label) FILTER (WHERE t.id IS NOT NULL), '{}') AS table_ids
      FROM reservations r
      JOIN customers c ON c.id = r.customer_id
      LEFT JOIN reservation_tables rt ON rt.reservation_id = r.id
@@ -158,11 +159,13 @@ async function listForDashboard(restaurantId, { date } = {}, executor = pool) {
     id: row.id,
     date: row.reservation_date,
     time: row.reservation_time,
+    durationMinutes: row.duration_minutes,
     partySize: row.party_size,
     status: row.status,
     specialRequests: row.special_requests,
-    customer: { name: row.customer_name, phone: row.customer_phone },
+    customer: { id: row.customer_id, name: row.customer_name, phone: row.customer_phone },
     tables: row.table_labels,
+    tableIds: row.table_ids,
   }));
 }
 

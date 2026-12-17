@@ -165,6 +165,41 @@ Also check that opening the page or changing the date never pops anything up, th
 Refresh button is never covered on a computer, that on a phone (about 390px wide) at most two toasts
 show at the top right, and that tapping or swiping a toast dismisses it.
 
+## Automatic sending through n8n
+Automated: `tests/unit/n8nProvider.test.js` (what is sent, every kind of answer and failure, redirects, timeouts, no secrets or
+numbers in results, URL and secret checks) against a stand-in n8n (`tests/helpers/fakeN8n.js`);
+`tests/integration/n8nSending.test.js` (the opt-in switch, no double sends even with three senders at once, past, cancelled,
+manual and call drafts never sent, retry then give up, "may have been sent" never repeated, the scheduler's timing, no overlap,
+carrying on after a failure and stopping cleanly); `tests/unit/envConfig.test.js`; `tests/unit/trustProxy.test.js`;
+`tests/integration/lockPublicApi.test.js` (the Supabase lock-down against stand-in `anon` and `authenticated` roles). Each safety
+guard was checked by removing it and seeing a test fail.
+End to end (by hand, with a script): the real server with the scheduler on and a separate stand-in n8n process: switch off means
+nothing is sent, switch on sends the waiting text once with the reference n8n gave, a refusing n8n gives a Failed row with its reason and
+no repeat, the dashboard shows Sent and Failed correctly, switching off again stops it, the server shuts down cleanly and its
+log holds no secret, guest number or message text.
+Not covered: a real Supabase, n8n, Render or SMS/WhatsApp provider (`DEPLOY.md`, section 9).
+
+## Customers, Insights, search, table board, print, phone layout
+Backend: `tests/integration/customers.test.js`, `insights.test.js`, `search.test.js` (including injection strings,
+a rate-limit probe, tenant isolation and staff-only), the order-number block in `orderEngine.test.js`
+(consecutive, concurrent, replay, rollback), `tests/unit/rejectNullChars.test.js`, and the installable-app block in
+`dashboard.test.js`. The screens are checked by hand in a browser:
+- **Order numbers:** order cards show `#N`, three new orders get three consecutive numbers, `#N` in the order
+  search finds one.
+- **Print:** Print on an order shows a ticket (number, guest, items, total) and the print layout hides the rest of
+  the page; "Print day sheet" lists the day's bookings without cancelled ones. Test with the browser's real print
+  preview: the automated check stands in for the dialog.
+- **Table board:** a table with a booking covering this moment says "Booked now, until ...", one with only a later
+  booking says "Free until ...", cancelled bookings are not shown, another day shows booking counts.
+- **Customers:** search, VIP only, open a guest, set VIP and a note, Save says "Saved", an auto-refresh does not
+  wipe unsaved edits, a `<img onerror>` note stays text.
+- **Search:** a guest, a booking (jumps to its day), an order (opens Orders), `#N`, one letter does nothing,
+  Escape and clicking elsewhere close it.
+- **Phone (about 390px):** the tabs are a bar fixed to the bottom, every tab 44px or taller, the end of each tab
+  is not hidden behind the bar, nothing sticks out sideways on any tab, the search results fit.
+- **Installable:** the manifest and all icons load, the service worker is active and caches nothing, and the
+  browser reports no installability errors. Adding it to a real phone's home screen is not covered.
+
 ## Quick notify (manual, in a browser)
 Covered by `tests/unit/phoneNumber.test.js`, the quick-notice block in
 `tests/unit/messageTemplates.test.js` and `tests/integration/quickNotices.test.js` (writing, phone

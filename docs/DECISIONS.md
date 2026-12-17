@@ -349,4 +349,50 @@ The dashboard must stay open on a visible screen.
 - A quick notice belongs to no booking (`reservation_id` is nullable, but only when `manual`), so the
   automatic sender can never pick one up. Staff can discard one written by mistake.
 - The server writes the wording (so it is reviewable and testable); staff type only the phone number,
-  minutes and optional amount. 321/321 tests passing.
+  minutes and optional amount. 387/387 tests passing.
+
+## The rest of the POS-inspired additions (all staff-facing, none of it billing)
+Taken from the pilot restaurant's own POS app, keeping to what helps bookings and messaging:
+- **Readable order numbers** (#1, #2, ... per restaurant per day) so staff can say "order 12". Allocated from a
+  per-day counter row inside the order's transaction (no duplicates under concurrency, no gaps on failure).
+  Existing orders were numbered by creation time in the migration.
+- **Customers tab**: visits, no-shows, orders, last seen, a VIP flag and a private note, plus the guest's recent
+  bookings, orders and messages, and a "Send a notice" shortcut. Staff only; the AI never sees notes or VIP
+  flags. The audit log records which fields changed, never the note's text.
+- **Table board**: each table with the day's bookings. "Booked now" means a booking covers this moment on the
+  clock; the board never says "occupied" or "seated", because nothing tells us whether guests arrived or left.
+- **Insights**: counts only (bookings, no-show rate, busiest hours, orders by status, texts sent/failed). No
+  revenue, no billing: that stays in the restaurant's till or POS, and Nepal may have rules for billing software
+  that have not been checked.
+- **Search** across guests, bookings and orders; `#12` means order 12 only.
+- **Print**: a kitchen ticket per order and a day sheet of bookings, using the browser's print dialog and a print
+  stylesheet; nothing is sent to a printer by the server, and there is no printer integration.
+- **Phone-first**: tabs become a bottom bar on phones and the page can be added to the home screen. The service
+  worker is deliberately empty and caches nothing, because the pages show guests' names and numbers. The app does
+  not work offline. Installability was checked with the browser's own installability test, not on real phones.
+- **Credit / amount due** from the pilot restaurant's POS was *not* built: we have no access to that data, and
+  chasing money is a separate, sensitive feature. It is a question for the owner.
+- **A null character anywhere in a request is a 400**, in one middleware (`rejectNullChars`). Postgres cannot
+  store one, and the older booking and order endpoints used to answer 500; found while testing search.
+
+## Supabase and n8n (trying the product)
+- **n8n is a sender, not the core.** Servora keeps its own outbox and its at-most-once dispatcher; an n8n workflow is just one
+  provider behind it (`src/services/n8nProvider.js`). Servora calls an n8n **webhook and waits for the workflow's reply** on
+  the same request (a "Respond to Webhook" node returning `{ "ok": true }`). That keeps traffic one-directional, so it works
+  from a laptop, and needs no inbound API or service keys yet. Any other webhook receiver, or a direct SMS provider, can replace it.
+- **Opt-in per restaurant, off by default** (`restaurants.auto_send_enabled`), plus the sender never touches bookings that have
+  already started. A provider connected to a database full of demo guests must not be able to text them.
+- **An unknown outcome is never retried.** A timeout, a dropped connection, a 5xx or an odd answer marks the text Failed with
+  "check whether it was sent"; only "could not connect" and 503/429 (the request never ran) are retried. Better one text a person
+  has to resend than a guest messaged twice. A 2xx without `{ "ok": true }` is a failure, not a success, because "Workflow was
+  started" does not mean it was sent.
+- **Supabase is just Postgres here.** Servora connects straight to the database as the owner role. The one Supabase-specific risk is
+  its automatic web API, which can read tables in `public` with the public key unless RLS is on: `npm run db:lock-api` turns RLS on
+  for every table and removes the API roles' access (and does nothing on a Postgres without those roles). Use the **session**
+  pooler (5432), `?sslmode=no-verify` or a downloaded CA with `verify-full` (the driver treats `sslmode=require` as full verification).
+- **The seed refuses the default password in production** and takes `SEED_OWNER_EMAIL` / `SEED_OWNER_PASSWORD`; `TRUST_PROXY` lets
+  the rate limiters see each visitor behind a hosting proxy; the Render build uses `npm ci --include=dev` so the migration tool
+  (a dev dependency) is installed, instead of changing the lockfile.
+- **Not verified against the real services** (Supabase, n8n, Render, an SMS or WhatsApp provider): everything was tested against a
+  local Postgres and a stand-in n8n. n8n's licence for running it on behalf of restaurants is an open question to put to n8n.
+- 451/451 tests passing.

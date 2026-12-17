@@ -207,3 +207,60 @@ describe('tenant isolation', () => {
     await expect(orderService.getOrder(fakeRestaurant, order.id)).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 });
+
+describe('readable order numbers', () => {
+  const place = (tag) =>
+    orderService.createOrder(restaurant, {
+      customerPhone: uniquePhone(tag),
+      customerName: 'Numbered',
+      items: [{ menuItemId: momo.id, quantity: 1 }],
+      idempotencyKey: `it-order-num-${tag}-${Date.now()}-${Math.random()}`,
+    });
+
+  test('each order gets the next number for the restaurant\'s day, with no gaps', async () => {
+    const a = await place('num-a');
+    const b = await place('num-b');
+    const c = await place('num-c');
+    expect(a.orderDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(b.orderDate).toBe(a.orderDate);
+    expect(b.orderNumber).toBe(a.orderNumber + 1);
+    expect(c.orderNumber).toBe(b.orderNumber + 1);
+  });
+
+  test('orders made at the same moment never share a number', async () => {
+    const orders = await Promise.all(Array.from({ length: 8 }, (_, i) => place(`num-race-${i}`)));
+    const numbers = orders.map((o) => o.orderNumber).sort((x, y) => x - y);
+    expect(new Set(numbers).size).toBe(8);
+    expect(numbers[7] - numbers[0]).toBe(7); // consecutive: nothing skipped
+  });
+
+  test('replaying a request returns the same order and does not use up a number', async () => {
+    const key = `it-order-num-replay-${Date.now()}-${Math.random()}`;
+    const payload = { customerPhone: uniquePhone('num-replay'), items: [{ menuItemId: momo.id, quantity: 1 }], idempotencyKey: key };
+    const first = await orderService.createOrder(restaurant, payload);
+    const again = await orderService.createOrder(restaurant, payload);
+    const next = await place('num-after-replay');
+    expect(again.orderNumber).toBe(first.orderNumber);
+    expect(next.orderNumber).toBe(first.orderNumber + 1);
+  });
+
+  test('a failed order gives its number back', async () => {
+    const before = await place('num-before-fail');
+    await expect(
+      orderService.createOrder(restaurant, {
+        customerPhone: uniquePhone('num-fail'),
+        items: [{ menuItemId: unavailableItem.id, quantity: 1 }],
+        idempotencyKey: `it-order-num-fail-${Date.now()}-${Math.random()}`,
+      })
+    ).rejects.toThrow();
+    const after = await place('num-after-fail');
+    expect(after.orderNumber).toBe(before.orderNumber + 1);
+  });
+
+  test('the dashboard list carries the number and the day', async () => {
+    const order = await place('num-list');
+    const { orders } = { orders: await require('../../src/repositories/orderRepository').listForDashboard(restaurant.id, restaurant.timezone, { date: order.orderDate }) };
+    const found = orders.find((o) => o.id === order.id);
+    expect(found).toMatchObject({ orderNumber: order.orderNumber, orderDate: order.orderDate });
+  });
+});

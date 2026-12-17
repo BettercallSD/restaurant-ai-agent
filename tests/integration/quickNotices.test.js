@@ -78,6 +78,7 @@ describe('writing a quick notice', () => {
     ['an unknown kind', { kind: 'CONFIRMATION' }],
     ['a missing kind', { kind: undefined }],
     ['an over-long name', { name: 'x'.repeat(61) }],
+    ['a null character in the name', { name: 'a\u0000b' }],
   ])('rejects %s with a 400 and stores nothing', async (_label, patch) => {
     const before = (await messageDraftRepository.countByStatus(restaurant.id)).counts.READY;
     const res = await create({ ...dispatched(), ...patch });

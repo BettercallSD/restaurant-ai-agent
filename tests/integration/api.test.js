@@ -459,3 +459,25 @@ describe('rate limiting', () => {
     expect(limited[0].body).toMatchObject({ success: false, error: { code: 'RATE_LIMITED' } });
   });
 });
+
+describe('a null character is a clean 400, never a 500', () => {
+  test('in a booking name, a booking note, an order and a search', async () => {
+    const restaurantRow = await restaurantRepository.findBySlug('himalayan-bites');
+    const login = await request(app).post('/api/v1/auth/login').send({ email: 'owner@himalayanbites.test', password: 'ChangeMe123!' });
+    const auth = { Authorization: `Bearer ${login.body.token}` };
+    const base = `/api/v1/restaurants/${restaurantRow.id}`;
+    const nul = 'a\u0000b';
+
+    const booking = (extra) => ({ customer: { name: 'Ok', phone: '+9779841000555' }, date: '2049-05-05', time: '19:00', partySize: 2, ...extra });
+    const cases = [
+      await request(app).post(`${base}/reservations`).set(auth).set('Idempotency-Key', `nul-a-${Date.now()}`).send(booking({ customer: { name: nul, phone: '+9779841000555' } })),
+      await request(app).post(`${base}/reservations`).set(auth).set('Idempotency-Key', `nul-b-${Date.now()}`).send(booking({ specialRequests: nul })),
+      await request(app).post(`${base}/orders`).set(auth).set('Idempotency-Key', `nul-c-${Date.now()}`).send({ customer: { name: nul, phone: '+9779841000555' }, items: [] }),
+      await request(app).get(`${base}/search`).set(auth).query({ q: nul }),
+    ];
+    for (const res of cases) {
+      expect(res.status).toBe(400);
+      expect(res.body.error.code).toBe('VALIDATION_ERROR');
+    }
+  });
+});

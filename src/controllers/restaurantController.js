@@ -15,6 +15,7 @@ const getRestaurant = asyncHandler(async (req, res) => {
       timezone: restaurant.timezone,
       orderFlow: restaurant.orderFlow,
       aiAgentEnabled: restaurant.aiAgentEnabled,
+      autoSendEnabled: restaurant.autoSendEnabled,
       confirmationCallEnabled: restaurant.confirmationCallEnabled,
     },
   });

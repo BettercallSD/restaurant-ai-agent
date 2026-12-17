@@ -108,6 +108,28 @@ What this does **not** do:
 
 Staff can **Discard** a notice written by mistake (it shows under Replaced).
 
+### Automatic sending through n8n (off until you switch it on)
+Setup, with Supabase and n8n, is in `DEPLOY.md`. In short: when `N8N_WEBHOOK_URL` and `N8N_WEBHOOK_SECRET` are set, the
+server starts a scheduler (every `NOTIFY_INTERVAL_SECONDS`, default 30) that hands each due **text** to an n8n workflow
+and waits for its answer on the same request. Servora only calls n8n, never the other way, so it works from a laptop.
+
+- **Opt-in, per restaurant.** The sender only works on restaurants with `auto_send_enabled = true` (off by default). Connecting
+  n8n can therefore never message the guests of a demo restaurant or of any restaurant that has not agreed.
+- **What it never sends:** a message about a booking that has already started (retired and shown as Replaced, "Not sent: the
+  booking had already started"), a cancelled or finished booking, a staff-written quick notice, a call script, or the same
+  text twice (a message is claimed atomically before it is handed over, so several servers at once still send it once).
+- **What "Sent" means:** n8n answered `{ "ok": true }`. It does not mean the phone received it.
+- **Outcomes.** Answered `{ ok: true }`: Sent. Answered `{ ok: false, error, retryable? }`: Failed, retried only if the workflow
+  says so. Could not connect (refused, DNS) or HTTP 503/429: retried after 10 minutes, up to three tries. Anything else
+  (no answer in time, a dropped connection, any other status, an answer without `ok: true`): Failed and **not** retried, because the
+  message may already have gone out; the reason is shown on the Failed list and a person checks first.
+- **The request** is a POST with `X-Servora-Secret` (shared secret), `Idempotency-Key` (the message id, the same on every try) and a
+  JSON body `{ event: "message.send", messageId, kind, channel: "SMS", to, language, text, restaurantId, reservationId, attempt }`.
+  Redirects are never followed, plain `http://` is accepted only for localhost, and nothing in the logs contains a phone number,
+  message text or the secret.
+- **Not built:** n8n calling Servora (no service keys or inbound webhooks yet), delivery receipts, WhatsApp templates, and sending
+  calls.
+
 ### How a call or a text is chosen, and how you would know a call happened
 
 - **Today there is no per-guest choice.** The only switch is per restaurant

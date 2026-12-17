@@ -86,7 +86,10 @@ two validation layers, now fixed in `AI_TOOLS.md`.
 
 After Phase 18: a working staff dashboard (`/dashboard/`), staff-only list endpoints for it,
 `aiToken` revocation when a call ends, a sample-data script for demos, and a dependency re-audit
-(321 passing tests).
+(451 passing tests).
+
+**Trying it with Supabase and n8n:** see `docs/DEPLOY.md` (hosted Postgres, an n8n workflow that sends the texts, a Render blueprint, and a
+list of what is and is not verified). Automatic sending is off until you configure n8n and switch it on per restaurant.
 
 **Not built yet (paid services):** telephony (e.g. Twilio), speech-to-text, text-to-speech, and
 the LLM orchestration loop that turns a caller's words into these tool calls. See

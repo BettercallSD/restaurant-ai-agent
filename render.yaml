@@ -1,0 +1,33 @@
+# Render blueprint for the Servora backend and dashboard. Optional: Servora also runs on your own
+# computer (npm run dev). See docs/DEPLOY.md before using this.
+#
+# The database lives on Supabase, not Render (Render's free Postgres expires after 30 days), so
+# DATABASE_URL is entered by hand in the Render dashboard.
+services:
+  - type: web
+    name: servora
+    runtime: node
+    # "free" goes to sleep after 15 minutes without a visit and takes about a minute to wake, and the
+    # automatic sender only runs while the service is awake. Fine for trying the product; for a
+    # real restaurant use a paid plan so it stays awake.
+    plan: free
+    # --include=dev because the migration tool (node-pg-migrate) is a dev dependency and Render
+    # sets NODE_ENV=production while building.
+    buildCommand: npm ci --include=dev && npm run migrate
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: TRUST_PROXY
+        value: "1"
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: AI_SESSION_SECRET
+        generateValue: true
+      - key: N8N_WEBHOOK_URL
+        sync: false
+      - key: N8N_WEBHOOK_SECRET
+        sync: false

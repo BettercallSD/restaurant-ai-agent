@@ -11,6 +11,9 @@ const reservationRoutes = require('./reservationRoutes');
 const orderRoutes = require('./orderRoutes');
 const sessionRoutes = require('./sessionRoutes');
 const messageRoutes = require('./messageRoutes');
+const customerRoutes = require('./customerRoutes');
+const insightsRoutes = require('./insightsRoutes');
+const searchRoutes = require('./searchRoutes');
 
 const router = express.Router();
 const restaurantId = validateUuidParam('restaurantId');
@@ -34,6 +37,9 @@ router.get(
 router.use('/:restaurantId/reservations', restaurantId, resolveRestaurant, authenticate, authorizeActor, reservationRoutes);
 router.use('/:restaurantId/orders', restaurantId, resolveRestaurant, authenticate, authorizeActor, orderRoutes);
 router.use('/:restaurantId/messages', restaurantId, resolveRestaurant, authenticate, authorizeActor, messageRoutes);
+router.use('/:restaurantId/customers', restaurantId, resolveRestaurant, authenticate, authorizeActor, customerRoutes);
+router.use('/:restaurantId/insights', restaurantId, resolveRestaurant, authenticate, authorizeActor, insightsRoutes);
+router.use('/:restaurantId/search', restaurantId, resolveRestaurant, authenticate, authorizeActor, searchRoutes);
 
 // Sessions only need the restaurant resolved here — the create route is intentionally public
 // (it's what issues the aiToken), and every other session route applies authenticate +

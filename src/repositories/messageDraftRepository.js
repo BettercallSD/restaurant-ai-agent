@@ -184,7 +184,26 @@ async function acknowledgeFailed(restaurantId, { channel } = {}, executor = pool
  * a real instant. A booking that is no longer active is skipped, and VOICE drafts are only handed
  * out inside the calling window.
  */
-async function claimDue({ channels, now, limit, windowStart, windowEnd }, executor = pool) {
+/**
+ * A confirmation or reminder for a booking that has already started is no use to anyone, so it is
+ * never sent. When automatic sending is on for a restaurant, such drafts are retired here (shown as
+ * Replaced, with the reason) instead of waiting as "Pending" forever. Only restaurants with
+ * automatic sending on are touched: for the others, drafts stay as they are.
+ */
+async function expireStarted({ now }, executor = pool) {
+  const result = await executor.query(
+    `UPDATE message_drafts m
+     SET status = 'SUPERSEDED', last_error = 'Not sent: the booking had already started'
+     FROM reservations res, restaurants r
+     WHERE res.id = m.reservation_id AND r.id = m.restaurant_id
+       AND m.status = 'READY' AND NOT m.manual AND r.auto_send_enabled
+       AND (res.reservation_date + res.reservation_time) <= ($1::timestamptz AT TIME ZONE r.timezone)`,
+    [now]
+  );
+  return result.rowCount;
+}
+
+async function claimDue({ channels, now, limit, windowStart, windowEnd, onlyEnabled = false }, executor = pool) {
   const result = await executor.query(
     `UPDATE message_drafts AS d
      SET status = 'SENDING', attempts = d.attempts + 1
@@ -196,7 +215,9 @@ async function claimDue({ channels, now, limit, windowStart, windowEnd }, execut
        WHERE m.status = 'READY'
          AND NOT m.manual
          AND m.channel = ANY($1::text[])
+         AND (NOT $6::boolean OR r.auto_send_enabled)
          AND res.status IN ('PENDING', 'CONFIRMED')
+         AND (res.reservation_date + res.reservation_time) > ($2::timestamptz AT TIME ZONE r.timezone)
          AND m.send_at <= ($2::timestamptz AT TIME ZONE r.timezone)
          AND (m.channel <> 'VOICE'
               OR (($2::timestamptz AT TIME ZONE r.timezone)::time >= $4::time
@@ -206,7 +227,7 @@ async function claimDue({ channels, now, limit, windowStart, windowEnd }, execut
        FOR UPDATE OF m SKIP LOCKED
      )
      RETURNING ${COLUMNS_D}`,
-    [channels, now, limit, windowStart, windowEnd]
+    [channels, now, limit, windowStart, windowEnd, onlyEnabled]
   );
   return result.rows.map(mapDraft);
 }
@@ -238,4 +259,4 @@ async function markRetry(id, { now, delayMinutes, error }, executor = pool) {
   );
 }
 
-module.exports = { insert, supersedeReady, listForReservation, listForRestaurant, countByStatus, acknowledgeFailed, claimDue, markSent, markFailed, markRetry, finishManual, findManualForRestaurant };
+module.exports = { insert, supersedeReady, listForReservation, listForRestaurant, countByStatus, acknowledgeFailed, claimDue, expireStarted, markSent, markFailed, markRetry, finishManual, findManualForRestaurant };

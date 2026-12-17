@@ -10,6 +10,21 @@
 const bcrypt = require('bcrypt');
 const { pool, withTransaction } = require('./pool');
 
+// The sample owner's login. The defaults are for local development and tests only. On any server
+// other than your own computer, set SEED_OWNER_EMAIL and SEED_OWNER_PASSWORD (12+ characters):
+// with NODE_ENV=production the seed refuses to create the account with the well-known default.
+const DEFAULT_OWNER_PASSWORD = 'ChangeMe123!';
+const OWNER_EMAIL = (process.env.SEED_OWNER_EMAIL || 'owner@himalayanbites.test').trim().toLowerCase();
+const OWNER_PASSWORD = process.env.SEED_OWNER_PASSWORD || DEFAULT_OWNER_PASSWORD;
+if (process.env.NODE_ENV === 'production' && OWNER_PASSWORD === DEFAULT_OWNER_PASSWORD) {
+  console.error('Refusing to seed in production with the default owner password. Set SEED_OWNER_PASSWORD (12+ characters).');
+  process.exit(1);
+}
+if (process.env.SEED_OWNER_PASSWORD && process.env.SEED_OWNER_PASSWORD.length < 12) {
+  console.error('SEED_OWNER_PASSWORD must be at least 12 characters.');
+  process.exit(1);
+}
+
 // price_cents stores the smallest unit of NPR (paisa, 1 NPR = 100 paisa) — kept consistent with
 // the generic cents-based pricing convention in docs/DATABASE.md even though real Nepali menus
 // are quoted in whole rupees. This helper makes that conversion explicit at every call site.
@@ -106,13 +121,13 @@ async function seed() {
     );
     const restaurantId = restaurantResult.rows[0].id;
 
-    const passwordHash = await bcrypt.hash('ChangeMe123!', 12);
+    const passwordHash = await bcrypt.hash(OWNER_PASSWORD, 12);
     const userResult = await client.query(
       `INSERT INTO users (email, password_hash, name, is_platform_admin)
        VALUES ($1, $2, $3, false)
        ON CONFLICT (email) DO UPDATE SET name = EXCLUDED.name
        RETURNING id`,
-      ['owner@himalayanbites.test', passwordHash, 'Himalayan Bites Owner']
+      [OWNER_EMAIL, passwordHash, 'Himalayan Bites Owner']
     );
     const userId = userResult.rows[0].id;
 
@@ -169,7 +184,11 @@ async function seed() {
   });
 
   console.log('Seed complete: Himalayan Bites (slug: himalayan-bites)');
-  console.log('Owner login: owner@himalayanbites.test / ChangeMe123! (change before any real deploy)');
+  if (OWNER_PASSWORD === DEFAULT_OWNER_PASSWORD) {
+    console.log(`Owner login: ${OWNER_EMAIL} / ${DEFAULT_OWNER_PASSWORD} (development only: set SEED_OWNER_PASSWORD for any real deploy)`);
+  } else {
+    console.log(`Owner login: ${OWNER_EMAIL} (password from SEED_OWNER_PASSWORD). Re-running the seed does not change an existing password.`);
+  }
 }
 
 seed()

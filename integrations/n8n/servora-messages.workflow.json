@@ -1,0 +1,53 @@
+{
+  "name": "Servora - send texts",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "servora-messages",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "5b0f6d3c-5c3a-4a7e-9b1a-1a2f0c9d7e01",
+      "name": "Servora webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0],
+      "webhookId": "9c1d2e3f-4a5b-4c6d-8e7f-0a1b2c3d4e5f"
+    },
+    {
+      "parameters": {
+        "jsCode": "// DRY RUN. Nothing is sent: this only pretends, so you can check that Servora and n8n are talking.\n// Servora's message is in $input.first().json.body : { messageId, kind, to, language, text, ... }\n//\n// To really send, DELETE this node and put your SMS or WhatsApp node here instead. Then end with\n// the \"Answer Servora\" node returning { \"ok\": true } after it worked, or\n// { \"ok\": false, \"error\": \"why\" } when it did not. See docs/DEPLOY.md.\nconst m = $input.first().json.body;\nreturn [{ json: { ok: true, providerRef: 'dry-run:' + m.messageId } }];"
+      },
+      "id": "5b0f6d3c-5c3a-4a7e-9b1a-1a2f0c9d7e02",
+      "name": "Pretend to send (replace me)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [260, 0]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {}
+      },
+      "id": "5b0f6d3c-5c3a-4a7e-9b1a-1a2f0c9d7e03",
+      "name": "Answer Servora",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [520, 0]
+    }
+  ],
+  "connections": {
+    "Servora webhook": {
+      "main": [[{ "node": "Pretend to send (replace me)", "type": "main", "index": 0 }]]
+    },
+    "Pretend to send (replace me)": {
+      "main": [[{ "node": "Answer Servora", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "pinData": {}
+}

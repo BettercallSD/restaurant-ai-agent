@@ -173,3 +173,36 @@ describe('ending a call revokes its aiToken', () => {
     expect(staffRead.body.session.status).toBe('COMPLETED');
   });
 });
+
+describe('the installable dashboard (phone home screen)', () => {
+  test('serves a manifest scoped to the dashboard, with icons that load', async () => {
+    const res = await request(app).get('/dashboard/manifest.webmanifest');
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toMatch(/json/);
+    const manifest = JSON.parse(res.text);
+    expect(manifest).toMatchObject({ name: 'Servora', start_url: '/dashboard/', scope: '/dashboard/', display: 'standalone' });
+    expect(manifest.icons.length).toBeGreaterThanOrEqual(3);
+    for (const icon of manifest.icons) {
+      const img = await request(app).get(`/dashboard/${icon.src}`);
+      expect(img.status).toBe(200);
+      expect(img.headers['content-type']).toMatch(/image\/png/);
+    }
+  });
+
+  test('the service worker caches nothing, so guests\' details are never stored on the phone', async () => {
+    const res = await request(app).get('/dashboard/sw.js');
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toMatch(/javascript/);
+    const code = res.text.replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(code).not.toMatch(/caches|respondWith|addAll|cache\./);
+  });
+
+  test('the page links the manifest and icons, and still has the strict CSP', async () => {
+    const res = await request(app).get('/dashboard/');
+    expect(res.text).toContain('rel="manifest"');
+    expect(res.text).toContain('apple-touch-icon');
+    expect(res.headers['content-security-policy']).toContain("default-src 'self'");
+    expect(res.headers['content-security-policy']).not.toMatch(/unsafe-inline|unsafe-eval/);
+    expect(res.headers['x-frame-options']).toBe('DENY');
+  });
+});

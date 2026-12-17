@@ -3,14 +3,19 @@ const express = require('express');
 const pinoHttp = require('pino-http');
 const routes = require('./routes');
 const { errorHandler } = require('./middleware/errorHandler');
+const { rejectNullChars } = require('./middleware/rejectNullChars');
 const { notFound } = require('./errors/AppError');
 const { logger } = require('./config/logger');
+const env = require('./config/env');
 
 const app = express();
 
 // Found during the Phase 17 audit: Express sets this by default, handing out the exact framework
 // in every response header for free — no reason to make that easier than it needs to be.
 app.disable('x-powered-by');
+
+// Behind a hosting proxy the real visitor address is in X-Forwarded-For; the rate limiters need it.
+if (env.TRUST_PROXY > 0) app.set('trust proxy', env.TRUST_PROXY);
 
 // Structured, request-scoped logging (docs/SECURITY.md "unsafe logs"): every request gets a log
 // line with method/path/status/duration and a request id, and `req.log` is available to any
@@ -23,6 +28,7 @@ app.use(pinoHttp({ logger }));
 // 32kb is generous for these endpoints — every request body here is a small structured object
 // (a reservation, an order's line items, a session patch), never a file upload.
 app.use(express.json({ limit: '32kb' }));
+app.use(rejectNullChars);
 
 app.get('/health', (req, res) => res.json({ success: true, status: 'ok' }));
 

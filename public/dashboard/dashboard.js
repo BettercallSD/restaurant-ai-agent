@@ -28,6 +28,15 @@
     alertSound: false,
     messageFilter: 'ALL',
     noticeKind: 'DISPATCHED',
+    insightDays: 7,
+    reservationList: [],
+    reservationView: 'list',
+    tables: [],
+    customerQuery: '',
+    customerVip: false,
+    selectedCustomerId: null,
+    customerDirty: false,
+    customerJustSaved: false,
     knownFinishedMessages: new Set(),
     finishedBaselineDone: false,
   };
@@ -177,6 +186,9 @@
     const calls = callsOn();
     $('messages-channel-th').hidden = !calls;
     $('messages-body-th').textContent = calls ? 'Message / call script' : 'Message';
+    $('messages-note').textContent = state.restaurant && state.restaurant.autoSendEnabled
+      ? 'Who each text is for and where it stands. Automatic sending is ON for this restaurant: due texts are handed to your n8n workflow within about a minute. Sent means n8n said it sent it; it cannot tell whether the phone received it. Failed texts show why. Quick notices from the Notify tab show as Sent once staff hand them off from their own phone.'
+      : 'Who each text is for and where it stands. Automatic sending is OFF for this restaurant, so automatic texts stay pending and nothing is sent by itself. Quick notices from the Notify tab show as Sent once staff hand them off from their own phone.';
     const on = aiAgentOn();
     $('tab-calls-button').hidden = !on;
     $('stat-calls-card').hidden = !on;
@@ -191,6 +203,7 @@
     $('restaurant-name').textContent = restaurant.name;
     $('restaurant-meta').textContent = [restaurant.address, restaurant.phone].filter(Boolean).join(' · ');
     applyFeatureFlags();
+    try { state.tables = (await api(`/restaurants/${state.restaurantId}/tables`)).tables; } catch (err) { if (err instanceof SessionExpired) throw err; state.tables = []; }
     if (!state.date) state.date = todayIn(restaurant.timezone);
     $('date-input').value = state.date;
     await refresh();
@@ -254,9 +267,77 @@
       ])
     );
     fillTable('reservations-body', 'reservations-empty', rows);
+    state.reservationList = reservations;
+    renderTableBoard();
     const active = reservations.filter((r) => r.status !== 'CANCELLED' && r.status !== 'NO_SHOW');
     $('stat-reservations').textContent = active.length;
     $('stat-guests').textContent = active.reduce((sum, r) => sum + r.partySize, 0);
+  }
+
+  // --- table board: each table with the day's bookings, and whether it is booked right now ---
+  // "Booked now" means a booking covers this moment on the clock. We do not know whether the guests
+  // have actually arrived or left, so the board never says "occupied" or "seated".
+  const toMinutes = (hhmmss) => Number(hhmmss.slice(0, 2)) * 60 + Number(hhmmss.slice(3, 5));
+  const clockLabel = (minutes) => formatTime(`${String(Math.floor(minutes / 60) % 24).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}:00`);
+  const LIVE_BOOKING = new Set(['PENDING', 'CONFIRMED']);
+
+  function tableState(bookings, isToday, nowMinutes) {
+    const live = bookings.filter((b) => LIVE_BOOKING.has(b.status));
+    if (isToday) {
+      const current = live.find((b) => toMinutes(b.time) <= nowMinutes && nowMinutes < toMinutes(b.time) + b.durationMinutes);
+      if (current) return { tone: 'warn', label: `Booked now, until ${clockLabel(toMinutes(current.time) + current.durationMinutes)}` };
+      const next = live.find((b) => toMinutes(b.time) > nowMinutes);
+      return next ? { tone: 'ok', label: `Free until ${formatTime(next.time)}` } : { tone: 'ok', label: 'Free' };
+    }
+    return live.length ? { tone: 'info', label: plural(live.length, 'booking', 'bookings') } : { tone: 'ok', label: 'Free' };
+  }
+
+  function boardCard(title, subtitle, bookings, stateInfo) {
+    const rows = bookings.map((b) =>
+      el('div', { className: `board-booking${LIVE_BOOKING.has(b.status) ? '' : ' board-booking-done'}` }, [
+        el('span', { className: 'board-time', text: `${formatTime(b.time)}–${clockLabel(toMinutes(b.time) + b.durationMinutes)}` }),
+        el('span', { className: 'board-who', text: `${b.customer.name || 'Guest'} · ${b.partySize}` }),
+        pill(b.status),
+      ])
+    );
+    return el('div', { className: 'board-card' }, [
+      el('div', { className: 'order-head' }, [el('strong', { text: title }), el('span', { className: 'muted', text: subtitle })]),
+      ...(stateInfo ? [el('span', { className: `pill pill-${stateInfo.tone} board-state`, text: stateInfo.label })] : []),
+      ...(rows.length ? rows : [el('p', { className: 'muted', text: 'No bookings.' })]),
+    ]);
+  }
+
+  function renderTableBoard() {
+    const board = $('table-board');
+    const showBoard = state.reservationView === 'board';
+    board.hidden = !showBoard;
+    $('reservations-table').hidden = showBoard;
+    $('reservations-empty').hidden = showBoard || state.reservationList.length > 0;
+    if (!showBoard) return;
+    const tz = state.restaurant ? state.restaurant.timezone : 'Asia/Kathmandu';
+    const isToday = state.date === todayIn(tz);
+    const nowMinutes = toMinutes(nowLocal(tz).slice(11)) % 1440; // some browsers write midnight as 24:00
+    const byTime = (a, b) => a.time.localeCompare(b.time);
+    const shown = state.reservationList.filter((r) => r.status !== 'CANCELLED');
+    const known = new Set(state.tables.map((t) => t.id));
+    const cards = state.tables.map((t) => {
+      const mine = shown.filter((r) => r.tableIds.includes(t.id)).sort(byTime);
+      return boardCard(t.label, `seats ${t.capacity}`, mine, tableState(mine, isToday, nowMinutes));
+    });
+    // A booking on a table that is no longer active still has to be visible somewhere.
+    const orphans = shown.filter((r) => r.tableIds.length === 0 || r.tableIds.some((id) => !known.has(id)));
+    if (orphans.length) cards.push(boardCard('Other tables', 'not on the board', orphans.sort(byTime), null));
+    board.replaceChildren(...(cards.length ? cards : [el('p', { className: 'empty', text: 'No tables set up yet.' })]));
+  }
+
+  function setReservationView(view) {
+    state.reservationView = view;
+    try { sessionStorage.setItem('servora.reservationView', view); } catch { /* ignore */ }
+    $('resv-view-list').classList.toggle('active', view === 'list');
+    $('resv-view-list').setAttribute('aria-pressed', String(view === 'list'));
+    $('resv-view-board').classList.toggle('active', view === 'board');
+    $('resv-view-board').setAttribute('aria-pressed', String(view === 'board'));
+    renderTableBoard();
   }
 
   // --- messages: who has been sent an automated text, and who is still pending ---
@@ -337,6 +418,279 @@
     );
     fillTable('messages-body', 'messages-empty', rows);
     $('messages-empty').textContent = state.messageFilter === 'ALL' ? 'No messages yet.' : 'Nothing in this list.';
+  }
+
+  // --- search: one box across guests, bookings and orders (any date) ---
+  let searchTimer = null;
+  let searchSeq = 0;
+
+  function closeSearch() {
+    $('search-results').hidden = true;
+    $('search-results').replaceChildren();
+  }
+
+  function goToDate(date) {
+    if (!date) return;
+    state.date = date;
+    $('date-input').value = date;
+  }
+
+  function searchHit(title, detail, onPick) {
+    const hit = el('button', { className: 'search-hit', attrs: { type: 'button' } }, [
+      el('strong', { text: title }),
+      el('span', { className: 'muted', text: detail }),
+    ]);
+    hit.addEventListener('click', () => {
+      closeSearch();
+      $('global-search').value = '';
+      onPick();
+    });
+    return hit;
+  }
+
+  function showTab(name) { document.querySelector(`.tab[data-tab="${name}"]`).click(); }
+
+  function renderSearch({ customers, reservations, orders }, query) {
+    const box = $('search-results');
+    const groups = [];
+    const group = (title, hits) => { if (hits.length) groups.push(el('div', { className: 'search-group' }, [el('h4', { text: title }), ...hits])); };
+    group('Guests', customers.map((c) =>
+      searchHit(`${c.name || 'Guest'}${c.isVip ? ' ★' : ''}`, c.phone, () => { showTab('customers'); selectCustomer(c.id).catch((err) => showError(err.message)); })));
+    group('Bookings', reservations.map((r) =>
+      searchHit(`${r.customer.name || 'Guest'} · ${r.date} ${formatTime(r.time)}`, `${plural(r.partySize, 'guest', 'guests')} · ${r.status}`, () => { goToDate(r.date); showTab('reservations'); refresh(); })));
+    group('Orders', orders.map((o) =>
+      searchHit(`${o.orderNumber ? `#${o.orderNumber}` : 'Order'} · ${o.customer.name || 'Guest'}`, `${o.orderDate || ''} · ${formatMoney(o.totalCents)} · ${o.status}`, () => {
+        goToDate(o.orderDate);
+        showTab('orders');
+        state.orderFilter = 'ALL';
+        $('order-search').value = o.orderNumber ? `#${o.orderNumber}` : '';
+        state.orderQuery = $('order-search').value;
+        refresh();
+      })));
+    box.replaceChildren(...(groups.length ? groups : [el('p', { className: 'muted search-none', text: `Nothing found for "${query}".` })]));
+    box.hidden = false;
+  }
+
+  async function runSearch() {
+    const q = $('global-search').value.trim();
+    if (!q) return closeSearch();
+    // The same rule as the server: 2+ characters, or a number / "#12" for an order.
+    if (q.length < 2 && !/^\d+$/.test(q)) return closeSearch();
+    const mine = ++searchSeq;
+    try {
+      const results = await api(`/restaurants/${state.restaurantId}/search?q=${encodeURIComponent(q)}`);
+      if (mine === searchSeq) renderSearch(results, q); // ignore an answer that a newer search has overtaken
+    } catch (err) {
+      if (err instanceof SessionExpired) return signOut('Your session expired. Please sign in again.');
+      if (mine === searchSeq) {
+        $('search-results').replaceChildren(el('p', { className: 'muted search-none', text: err.message }));
+        $('search-results').hidden = false;
+      }
+    }
+  }
+
+  // --- insights: counts for the last day, week or month (no money: that stays in the restaurant's POS) ---
+  const WEEKDAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const hourLabel = (h) => `${((h + 11) % 12) + 1} ${h >= 12 ? 'PM' : 'AM'}`;
+  const percent = (value) => (value === null || value === undefined ? '–' : `${value}%`);
+
+  function tile(label, value, hint) {
+    return el('div', { className: 'stat' }, [
+      el('span', { className: 'stat-label', text: label }),
+      el('span', { className: 'stat-value', text: value }),
+      ...(hint ? [el('span', { className: 'muted stat-hint', text: hint })] : []),
+    ]);
+  }
+
+  /** Horizontal bars. The width is set through the style object (allowed by the page's CSP), never an inline attribute. */
+  function barChart(container, rows, empty) {
+    const max = Math.max(1, ...rows.map((r) => r.value));
+    const nodes = rows.map((r) => {
+      const fill = el('span', { className: 'bar-fill' });
+      fill.style.setProperty('width', `${Math.round((r.value / max) * 100)}%`);
+      return el('div', { className: 'bar-row' }, [
+        el('span', { className: 'bar-label', text: r.label }),
+        el('span', { className: 'bar-track' }, [fill]),
+        el('span', { className: 'bar-value', text: r.value }),
+      ]);
+    });
+    container.replaceChildren(...(nodes.length ? nodes : [el('p', { className: 'muted', text: empty })]));
+  }
+
+  async function loadInsights() {
+    const { insights: i } = await api(`/restaurants/${state.restaurantId}/insights?days=${state.insightDays}`);
+    $('insight-range-label').textContent = i.range.from === i.range.to ? i.range.to : `${i.range.from} to ${i.range.to}`;
+    $('insight-tiles').replaceChildren(
+      tile('Bookings', i.bookings.total, `${plural(i.bookings.guests, 'guest', 'guests')} expected`),
+      tile('No-show rate', percent(i.bookings.noShowRate), 'of bookings with a result'),
+      tile('Cancellations', percent(i.bookings.cancellationRate), 'of all bookings'),
+      tile('Average party', i.bookings.averagePartySize === null ? '–' : i.bookings.averagePartySize),
+      tile('New guests', i.newGuests),
+      tile('Orders', i.orders.total, `${i.orders.byStatus.COMPLETED} done`),
+      tile('Texts sent', i.messages.sent, `${i.messages.quickNoticesHandedOff} by hand`),
+      tile('Texts waiting', i.messages.pending),
+      tile('Texts failed', i.messages.failed)
+    );
+    barChart($('chart-hours'), i.busiestHours.map((h) => ({ label: hourLabel(h.hour), value: h.bookings })), 'No bookings in this range.');
+    barChart($('chart-weekdays'), i.byWeekday.map((d) => ({ label: WEEKDAY_NAMES[d.weekday], value: d.bookings })), '');
+    const statusLabel = { COMPLETED: 'Came', CONFIRMED: 'Confirmed', PENDING: 'Pending', NO_SHOW: 'No-show', CANCELLED: 'Cancelled' };
+    barChart(
+      $('chart-status'),
+      Object.entries(statusLabel).map(([key, label]) => ({ label, value: i.bookings.byStatus[key] })),
+      ''
+    );
+  }
+
+  // --- customers: who the guests are, how often they come, VIP flag and a private note ---
+  // Staff only (the server refuses an AI session). Everything shown is set with textContent.
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  const lastSeen = (c) => [c.lastBookingDate, c.lastOrderDate].filter(Boolean).sort().pop() || null;
+
+  function customerRow(c) {
+    const stats = [plural(c.visits, 'visit', 'visits')];
+    if (c.noShows) stats.push(plural(c.noShows, 'no-show', 'no-shows'));
+    if (c.orders) stats.push(plural(c.orders, 'order', 'orders'));
+    const seen = lastSeen(c);
+    stats.push(seen ? `last ${seen}` : 'new');
+    const row = el('button', { className: `customer-row${state.selectedCustomerId === c.id ? ' selected' : ''}`, attrs: { type: 'button' } }, [
+      el('span', { className: 'customer-main' }, [
+        el('strong', { text: c.name || 'Guest' }),
+        ...(c.isVip ? [el('span', { className: 'vip-badge', text: 'VIP', attrs: { title: 'VIP' } })] : []),
+        el('span', { className: 'muted', text: c.phone }),
+      ]),
+      el('span', { className: 'muted customer-stats', text: stats.join(' · ') }),
+    ]);
+    row.addEventListener('click', () => selectCustomer(c.id));
+    return row;
+  }
+
+  async function loadCustomers() {
+    const params = new URLSearchParams({ limit: '100' });
+    if (state.customerQuery) params.set('q', state.customerQuery);
+    if (state.customerVip) params.set('vip', 'true');
+    const { customers } = await api(`/restaurants/${state.restaurantId}/customers?${params}`);
+    $('customers-body').replaceChildren(...customers.map(customerRow));
+    $('customers-empty').hidden = customers.length > 0;
+    $('customers-empty').textContent = state.customerQuery || state.customerVip ? 'No guests match.' : 'No guests yet. They appear here after their first booking or order.';
+    if (state.selectedCustomerId) await loadCustomerDetail();
+  }
+
+  async function selectCustomer(id) {
+    state.selectedCustomerId = id;
+    state.customerDirty = false;
+    document.querySelectorAll('.customer-row').forEach((r) => r.classList.remove('selected'));
+    await loadCustomerDetail();
+    await loadCustomers();
+  }
+
+  async function loadCustomerDetail() {
+    const panel = $('customer-detail');
+    if (!state.selectedCustomerId) { panel.hidden = true; return; }
+    // Don't redraw while there are unsaved edits: the 15-second refresh would wipe them.
+    if (state.customerDirty && !panel.hidden) return;
+    try {
+      const data = await api(`/restaurants/${state.restaurantId}/customers/${state.selectedCustomerId}`);
+      renderCustomerDetail(data);
+    } catch (err) {
+      if (err instanceof SessionExpired) throw err;
+      state.selectedCustomerId = null;
+      panel.hidden = true;
+    }
+  }
+
+  function historyBlock(title, rows, empty) {
+    return el('div', { className: 'history-block' }, [
+      el('h4', { text: title }),
+      ...(rows.length ? rows : [el('p', { className: 'muted', text: empty })]),
+    ]);
+  }
+
+  function renderCustomerDetail({ customer: c, reservations, orders, messages }) {
+    const panel = $('customer-detail');
+    const nameInput = el('input', { className: 'detail-input', attrs: { type: 'text', maxlength: '80', 'aria-label': 'Name', placeholder: 'Name' } });
+    nameInput.value = c.name || '';
+    const vip = el('input', { attrs: { type: 'checkbox', id: 'customer-vip' } });
+    vip.checked = c.isVip;
+    const notes = el('textarea', { className: 'detail-notes', attrs: { maxlength: '500', rows: '3', 'aria-label': 'Private note', placeholder: 'Private note (allergies, favourite table, ...)' } });
+    notes.value = c.notes || '';
+    const status = el('span', { className: 'muted', text: state.customerJustSaved ? 'Saved' : '', attrs: { role: 'status' } });
+    state.customerJustSaved = false;
+    state.customerDirty = false;
+    const markDirty = () => { state.customerDirty = true; status.textContent = ''; };
+    nameInput.addEventListener('input', markDirty);
+    notes.addEventListener('input', markDirty);
+    vip.addEventListener('change', markDirty);
+    const save = actionButton('Save', 'btn-action btn-small', async (button) => {
+      button.disabled = true;
+      status.textContent = '';
+      try {
+        await api(`/restaurants/${state.restaurantId}/customers/${c.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ isVip: vip.checked, notes: notes.value.trim(), name: nameInput.value.trim() }),
+        });
+        state.customerDirty = false;
+        state.customerJustSaved = true;
+        await loadCustomers();
+      } catch (err) {
+        if (err instanceof SessionExpired) return signOut('Your session expired. Please sign in again.');
+        status.textContent = err.message;
+      } finally {
+        button.disabled = false;
+      }
+    });
+    const notify = actionButton('Send a notice', 'btn-small', () => {
+      document.querySelector('.tab[data-tab="notify"]').click();
+      $('notify-phone').value = c.phone;
+      $('notify-phone').focus();
+    });
+    const close = actionButton('Close', 'btn-link', () => { state.selectedCustomerId = null; state.customerDirty = false; panel.hidden = true; loadCustomers().catch(() => {}); });
+
+    const reservationRows = reservations.map((r) =>
+      el('div', { className: 'history-row' }, [
+        el('span', { text: `${r.date} ${formatTime(r.time)} · ${plural(r.partySize, 'guest', 'guests')}${r.tables.length ? ` · ${r.tables.join(', ')}` : ''}` }),
+        pill(r.status),
+      ])
+    );
+    const orderRows = orders.map((o) =>
+      el('div', { className: 'history-row' }, [
+        el('span', { text: `${o.orderNumber ? `#${o.orderNumber}` : 'Order'} · ${o.orderDate || ''} · ${formatMoney(o.totalCents)}` }),
+        orderPill(o.status),
+      ])
+    );
+    const messageRows = messages.map((m) =>
+      el('div', { className: 'history-row' }, [
+        el('span', { text: `${MESSAGE_KIND_LABEL[m.kind] || m.kind}${m.manual && m.sentVia ? ` · by hand via ${VIA_LABEL[m.sentVia] || m.sentVia}` : ''}` }),
+        messagePill(m.status),
+      ])
+    );
+
+    panel.replaceChildren(
+      el('div', { className: 'detail-head' }, [el('strong', { text: c.name || 'Guest' }), close]),
+      el('div', { className: 'muted', text: c.phone }),
+      el('div', { className: 'detail-stats' }, [
+        el('span', { text: plural(c.visits, 'visit', 'visits') }),
+        el('span', { text: plural(c.noShows, 'no-show', 'no-shows') }),
+        el('span', { text: plural(c.cancellations, 'cancellation', 'cancellations') }),
+        el('span', { text: plural(c.orders, 'order', 'orders') }),
+      ]),
+      nameInput,
+      el('label', { className: 'detail-vip' }, [vip, document.createTextNode(' VIP guest')]),
+      notes,
+      el('div', { className: 'detail-actions' }, [save, notify, status]),
+      historyBlock('Bookings', reservationRows, 'No bookings yet.'),
+      historyBlock('Orders', orderRows, 'No orders yet.'),
+      historyBlock('Messages', messageRows, 'Nothing sent yet.')
+    );
+    panel.hidden = false;
+  }
+
+  let customerSearchTimer = null;
+  function onCustomerSearch() {
+    clearTimeout(customerSearchTimer);
+    customerSearchTimer = setTimeout(() => {
+      state.customerQuery = $('customer-search').value.trim();
+      loadCustomers().catch((err) => showError(err.message));
+    }, 250);
   }
 
   // --- notify: quick notices that staff send by hand from the restaurant's own phone ---
@@ -509,8 +863,74 @@
     }
   }
 
+  // --- printing: a kitchen ticket for one order, and the day's bookings on one sheet ---
+  // Built from the data already on the page, shown only while the browser's print dialog is open
+  // (the print stylesheet hides everything else). All text goes in through textContent.
+  function printNode(node) {
+    const area = $('print-area');
+    area.replaceChildren(node);
+    document.body.classList.add('printing');
+    const done = () => {
+      document.body.classList.remove('printing');
+      area.replaceChildren();
+    };
+    window.addEventListener('afterprint', done, { once: true });
+    try {
+      window.print();
+    } catch (err) {
+      done();
+      showToast({ kind: 'error', icon: 'alert', title: 'Could not print', message: 'This browser blocked printing.', duration: 8000 });
+    }
+  }
+
+  function printTicket(o) {
+    const lines = o.items.map((i) =>
+      el('li', {}, [el('span', { className: 'ticket-qty', text: `${i.quantity}×` }), el('span', { text: i.name })])
+    );
+    printNode(
+      el('div', { className: 'print-ticket' }, [
+        el('div', { className: 'ticket-restaurant', text: state.restaurant ? state.restaurant.name : '' }),
+        el('div', { className: 'ticket-number', text: `Order ${shortId(o)}` }),
+        el('div', { text: formatDateTime(o.createdAt) }),
+        ...(o.tables.length ? [el('div', { text: `Table ${o.tables.join(', ')}` })] : []),
+        el('div', { className: 'ticket-who', text: [o.customer.name, o.customer.phone].filter(Boolean).join(' · ') }),
+        el('ul', { className: 'ticket-lines' }, lines),
+        el('div', { className: 'ticket-total', text: `Total ${formatMoney(o.totalCents)}` }),
+      ])
+    );
+  }
+
+  function printDaySheet() {
+    const live = state.reservationList.filter((r) => r.status !== 'CANCELLED');
+    const rows = live.map((r) =>
+      el('tr', {}, [
+        td(formatTime(r.time)),
+        td(r.customer.name),
+        td(r.customer.phone),
+        td(r.partySize, 'num'),
+        td(r.tables.join(', ')),
+        td(r.specialRequests, 'wrap'),
+        td(r.status),
+      ])
+    );
+    const guests = live.reduce((sum, r) => sum + r.partySize, 0);
+    printNode(
+      el('div', { className: 'print-sheet' }, [
+        el('h1', { text: `${state.restaurant ? state.restaurant.name : ''} · bookings for ${state.date}` }),
+        el('p', { text: `${plural(live.length, 'booking', 'bookings')} · ${plural(guests, 'guest', 'guests')}` }),
+        el('table', { className: 'data' }, [
+          el('thead', {}, [el('tr', {}, ['Time', 'Name', 'Phone', 'Party', 'Tables', 'Notes', 'Status'].map((h) => el('th', { text: h })))]),
+          el('tbody', {}, rows),
+        ]),
+        ...(rows.length ? [] : [el('p', { text: 'No bookings for this day.' })]),
+      ])
+    );
+  }
+
   // --- orders ---
-  const shortId = (id) => `#${id.slice(0, 6).toUpperCase()}`;
+  // Staff say "order 12" over the phone: the number restarts every day (the list is filtered by date).
+  // An order from before numbering existed falls back to the old short code.
+  const shortId = (o) => (o.orderNumber ? `#${o.orderNumber}` : `#${o.id.slice(0, 6).toUpperCase()}`);
   const isFullFlow = () => Boolean(state.restaurant) && state.restaurant.orderFlow === 'FULL';
   const orderLabel = (status) => (isFullFlow() ? ORDER_LABEL_FULL : ORDER_LABEL_SIMPLE)[status] || status;
   const nextStep = (status) => (isFullFlow() ? ORDER_NEXT_FULL : ORDER_NEXT_SIMPLE)[status];
@@ -529,7 +949,7 @@
 
   function matchesOrder(o, query) {
     if (!query) return true;
-    const haystack = [o.customer.name, o.customer.phone, shortId(o.id), ...o.items.map((i) => i.name)].join(' ').toLowerCase();
+    const haystack = [o.customer.name, o.customer.phone, shortId(o), ...o.items.map((i) => i.name)].join(' ').toLowerCase();
     return haystack.includes(query);
   }
 
@@ -539,6 +959,7 @@
     const nodes = [];
     const next = nextStep(o.status);
     if (next) nodes.push(actionButton(next.label, 'btn-action', (b) => changeStatus(`${base}/status`, { status: next.to }, b)));
+    nodes.push(actionButton('Print', 'btn-link', () => printTicket(o)));
     if (o.status === 'PENDING' || o.status === 'CONFIRMED') {
       nodes.push(
         actionButton('Cancel', 'btn-link danger', (b) => {
@@ -554,7 +975,7 @@
     const lines = expanded ? o.items : o.items.slice(0, CARD_LINES_SHOWN);
     const meta = [formatDateTime(o.createdAt), o.tables.length ? `Table ${o.tables.join(', ')}` : null].filter(Boolean).join(' · ');
     const children = [
-      el('div', { className: 'order-head' }, [el('strong', { text: o.customer.name || 'Guest' }), el('span', { text: shortId(o.id), className: 'muted' })]),
+      el('div', { className: 'order-head' }, [el('strong', { text: o.customer.name || 'Guest' }), el('span', { text: shortId(o), className: 'muted' })]),
       el('div', { className: 'order-meta muted' }, [el('span', { text: meta }), el('span', { text: o.customer.phone })]),
       el(
         'ul',
@@ -584,7 +1005,7 @@
 
   function orderRow(o) {
     return el('tr', {}, [
-      td(shortId(o.id)),
+      td(shortId(o)),
       td(formatDateTime(o.createdAt)),
       td(o.customer.name),
       td(o.customer.phone),
@@ -950,7 +1371,7 @@
   function exportOrders() {
     const header = ['Order', 'Placed', 'Name', 'Phone', 'Table', 'Items', 'Total (Rs)', 'Status'];
     const rows = sortOrders(state.orders).map((o) => [
-      shortId(o.id),
+      shortId(o),
       formatDateTime(o.createdAt),
       o.customer.name,
       o.customer.phone,
@@ -1032,6 +1453,8 @@
         aiAgentOn() ? loadCallDetail() : null,
         loadMessages(),
         loadNotices(),
+        state.activeTab === 'customers' ? loadCustomers() : null,
+        state.activeTab === 'insights' ? loadInsights() : null,
         loadMessageEvents(),
       ]);
       showError('');
@@ -1056,6 +1479,7 @@
       token: null, restaurantId: null, restaurant: null, date: null, selectedCallId: null,
       alertDate: null, knownOrderIds: new Set(), freshOrders: new Set(),
       knownFinishedMessages: new Set(), finishedBaselineDone: false,
+      customerQuery: '', customerVip: false, selectedCustomerId: null, insightDays: 7,
     });
     $('toasts').replaceChildren();
     document.title = BASE_TITLE;
@@ -1088,6 +1512,10 @@
   document.querySelectorAll('.tab').forEach((tab) => {
     tab.addEventListener('click', () => {
       state.activeTab = tab.dataset.tab;
+      // On a phone the tab bar scrolls sideways; keep the chosen tab in view.
+      if (tab.scrollIntoView) tab.scrollIntoView({ block: 'nearest', inline: 'center' });
+      if (state.activeTab === 'customers') loadCustomers().catch((err) => showError(err.message));
+      if (state.activeTab === 'insights') loadInsights().catch((err) => showError(err.message));
       document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t === tab));
       document.querySelectorAll('.tab-panel').forEach((panel) => {
         panel.hidden = panel.id !== `tab-${state.activeTab}`;
@@ -1111,6 +1539,41 @@
     renderOrders();
   });
   $('export-orders').addEventListener('click', exportOrders);
+  $('print-day').addEventListener('click', printDaySheet);
+  $('resv-view-list').addEventListener('click', () => setReservationView('list'));
+  $('resv-view-board').addEventListener('click', () => setReservationView('board'));
+  try {
+    const savedResvView = sessionStorage.getItem('servora.reservationView');
+    if (savedResvView === 'list' || savedResvView === 'board') setReservationView(savedResvView);
+  } catch { /* ignore */ }
+  document.querySelectorAll('#insight-range .seg').forEach((b) =>
+    b.addEventListener('click', () => {
+      state.insightDays = Number(b.dataset.days);
+      document.querySelectorAll('#insight-range .seg').forEach((o) => {
+        o.classList.toggle('active', o === b);
+        o.setAttribute('aria-pressed', String(o === b));
+      });
+      loadInsights().catch((err) => showError(err.message));
+    })
+  );
+  $('global-search').addEventListener('input', () => {
+    clearTimeout(searchTimer);
+    if (!$('global-search').value.trim()) { searchSeq += 1; return closeSearch(); }
+    searchTimer = setTimeout(runSearch, 250);
+  });
+  $('global-search').addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') { $('global-search').value = ''; searchSeq += 1; closeSearch(); }
+  });
+  document.addEventListener('click', (event) => {
+    if (!event.target.closest('.global-search')) closeSearch();
+  });
+  $('customer-search').addEventListener('input', onCustomerSearch);
+  $('customer-vip-filter').addEventListener('click', () => {
+    state.customerVip = !state.customerVip;
+    $('customer-vip-filter').classList.toggle('active', state.customerVip);
+    $('customer-vip-filter').setAttribute('aria-pressed', String(state.customerVip));
+    loadCustomers().catch((err) => showError(err.message));
+  });
   $('notify-form').addEventListener('submit', submitNotice);
   // While typing, warn as soon as the number can't be right (for example 11 digits with no +977),
   // but stay quiet about a number that is just not finished yet.
@@ -1144,5 +1607,10 @@
     });
   } else {
     showLogin();
+  }
+
+  // Lets a phone offer "Add to Home Screen". The worker caches nothing (see sw.js).
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => { /* optional */ }); });
   }
 })();
