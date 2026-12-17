@@ -365,6 +365,9 @@ orchestration) are deferred until the pitch is approved.
   of failures). Slide animations, a countdown bar, "2 mins ago", a close button; compact, at the top
   right on a phone too, with swipe to dismiss. Dashboard-only change, checked manually in a browser
   (see `TESTING.md`).
+- The red number on the Messages tab now counts failed texts nobody has looked at yet: opening the
+  Failed list clears it for everyone (`acknowledged_at`, `POST .../messages/acknowledge-failed`), a new
+  failure brings it back. 239/239 tests passing.
 
 ## Current task
 Pitch. Building the paid pieces (telephony, STT/TTS, LLM orchestration) waits on approval.

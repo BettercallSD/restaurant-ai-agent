@@ -115,9 +115,14 @@ can involve several tool calls). Every call is logged to `ai_actions`, success o
   `status` is one value or a comma-separated list of `READY|SENDING|SENT|FAILED|SUPERSEDED`
   (for example `READY,SENDING` for "pending"); `channel` is `SMS|VOICE`; `date` filters on the day a
   draft is due. Pending drafts come first (soonest due), then the rest, most recent first; up to 500.
-  → `{ success, messages: [{ id, reservationId, customerId, guestName, toPhone, bookingDate, bookingTime, partySize, kind, channel, language, body, segments, sendAt, status, attempts, providerRef, lastError, sentAt, createdAt }] }`
+  → `{ success, messages: [{ id, reservationId, customerId, guestName, toPhone, bookingDate, bookingTime, partySize, kind, channel, language, body, segments, sendAt, status, attempts, providerRef, lastError, sentAt, acknowledgedAt, createdAt }] }`
 - `GET /restaurants/:restaurantId/messages/counts?channel=` — staff only. How many drafts are in each
-  status: `{ success, counts: { READY, SENDING, SENT, FAILED, SUPERSEDED } }`.
+  status, and how many failed ones nobody has looked at yet (the red number on the Messages tab):
+  `{ success, counts: { READY, SENDING, SENT, FAILED, SUPERSEDED }, unseenFailed }`.
+- `POST /restaurants/:restaurantId/messages/acknowledge-failed?channel=` — staff only. Marks every
+  failed text not yet seen as seen (the dashboard calls it when someone opens the Failed list), for
+  everyone using that restaurant's dashboard. → `{ success, acknowledged }`. A text that fails again
+  later is unseen again.
 
 ## Staff dashboard (web page)
 `GET /dashboard/` serves the staff dashboard (`public/dashboard/`), and `GET /` redirects there.

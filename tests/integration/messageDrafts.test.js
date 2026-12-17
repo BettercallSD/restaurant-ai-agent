@@ -285,3 +285,66 @@ describe('the outbox shows who each message is for and where it stands', () => {
     expect(ai.status).toBe(403);
   });
 });
+
+describe('the red number counts failed texts nobody has looked at yet', () => {
+  const counts = async () => (await staff(request(app).get(`${base()}/messages/counts`))).body;
+  const failOne = async (reservationId) => {
+    await pool.query(
+      `UPDATE message_drafts SET status = 'FAILED', attempts = 3, last_error = 'number not reachable', acknowledged_at = NULL
+       WHERE reservation_id = $1 AND kind = 'CONFIRMATION' AND channel = 'SMS'`,
+      [reservationId]
+    );
+  };
+
+  test('a new failure counts, opening the failed list clears it for everyone, and the failure stays listed', async () => {
+    await staff(request(app).post(`${base()}/messages/acknowledge-failed`)); // start from "nothing unseen"
+    expect((await counts()).unseenFailed).toBe(0);
+
+    const reservation = await book();
+    await failOne(reservation.id);
+    const before = await counts();
+    expect(before.unseenFailed).toBe(1);
+    expect(before.counts.FAILED).toBeGreaterThanOrEqual(1);
+
+    const ack = await staff(request(app).post(`${base()}/messages/acknowledge-failed`));
+    expect(ack.status).toBe(200);
+    expect(ack.body.acknowledged).toBe(1);
+
+    const after = await counts();
+    expect(after.unseenFailed).toBe(0);
+    expect(after.counts.FAILED).toBe(before.counts.FAILED); // still a failed text, just seen
+    const failed = await staff(request(app).get(`${base()}/messages`)).query({ status: 'FAILED' });
+    const mine = failed.body.messages.find((m) => m.reservationId === reservation.id);
+    expect(mine).toMatchObject({ status: 'FAILED' });
+    expect(mine.acknowledgedAt).toBeTruthy();
+
+    // Looking again changes nothing.
+    expect((await staff(request(app).post(`${base()}/messages/acknowledge-failed`))).body.acknowledged).toBe(0);
+  });
+
+  test('a text that fails again is unseen again, and a different channel is left alone', async () => {
+    await staff(request(app).post(`${base()}/messages/acknowledge-failed`));
+    const reservation = await book();
+    await failOne(reservation.id);
+
+    // Acknowledging only calls does not touch a failed text.
+    expect((await staff(request(app).post(`${base()}/messages/acknowledge-failed`)).query({ channel: 'VOICE' })).body.acknowledged).toBe(0);
+    expect((await counts()).unseenFailed).toBe(1);
+    await staff(request(app).post(`${base()}/messages/acknowledge-failed`));
+    expect((await counts()).unseenFailed).toBe(0);
+
+    // A retry that fails again goes back through markFailed, which clears the seen flag.
+    const draft = (await messageDraftRepository.listForReservation(reservation.id)).find((d) => d.kind === 'CONFIRMATION' && d.channel === 'SMS');
+    await pool.query(`UPDATE message_drafts SET status = 'SENDING' WHERE id = $1`, [draft.id]);
+    await messageDraftRepository.markFailed(draft.id, 'line busy');
+    expect((await counts()).unseenFailed).toBe(1);
+  });
+
+  test('only staff can mark failures as seen, and a bad channel is rejected', async () => {
+    expect((await request(app).post(`${base()}/messages/acknowledge-failed`)).status).toBe(401);
+    const session = await request(app).post(`${base()}/sessions`).send({ customerPhone: uniquePhone() });
+    const ai = await request(app).post(`${base()}/messages/acknowledge-failed`).set('Authorization', `Bearer ${session.body.aiToken}`);
+    expect(ai.status).toBe(403);
+    expect((await staff(request(app).post(`${base()}/messages/acknowledge-failed`)).query({ channel: 'FAX' })).status).toBe(400);
+  });
+});

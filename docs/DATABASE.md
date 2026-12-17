@@ -144,6 +144,7 @@ Confirmation / reminder text drafts. Nothing sends them yet (`MESSAGES.md`).
 | provider_ref | text, nullable | the provider's id for it once sent |
 | last_error | text, nullable | why the last attempt failed |
 | sent_at | timestamptz, nullable | when a provider accepted it (set by the dispatcher; empty while nothing sends) |
+| acknowledged_at | timestamptz, nullable | when staff opened the Failed list and saw this failed text; cleared if it fails again. The red number on the tab counts failed texts where this is empty |
 | send_at | timestamp (no zone) | restaurant-local wall-clock time, like reservation dates |
 | status | text default 'READY' | `READY`, `SENDING` (claimed, being sent), `SENT`, `FAILED`, `SUPERSEDED`; the drafting code sets READY and SUPERSEDED, the dispatcher the rest |
 Unique partial index `message_drafts_one_ready_per_kind` on (reservation_id, kind, channel) where

@@ -317,8 +317,9 @@ sliding in and out. They replace the purple banner for new orders.
 may send hundreds a day; popups for each would make staff ignore all of them. Staff's own button
 taps (accept, mark done, cancel, completed, no-show) do not pop up either: the card changing is
 the feedback (a failed action still shows an error toast). Instead, the **Messages tab shows a red
-count of failed texts**, so a problem is always visible without interrupting anyone, and the full
-Sent list is one click away.
+count of failed texts nobody has looked at yet**, so a problem is visible without interrupting anyone;
+opening the Failed list clears it for everyone (`message_drafts.acknowledged_at`), and a new failure
+brings it back. The full Sent list is one click away.
 
 **Layout**: small cards (about 320px wide, two lines of message), stacked below the header so its
 Refresh and Sign out buttons stay clickable. A short stack: four on a computer, two on a phone. On a
@@ -331,6 +332,7 @@ It compares what it saw last time with what is there now, and the first load onl
 already exists, so opening the dashboard never pops up old events. The icons are built as SVG
 elements in code and no text is ever inserted as HTML.
 
-**Not built**: browser or phone push notifications when the page is closed, live push from the
-server (it would need a persistent connection), and a per-restaurant setting for which events pop up.
+**Not built**: Retry and Dismiss buttons on failed texts (there is nothing to retry them yet: no
+provider), browser or phone push notifications when the page is closed, live push from the server (it
+would need a persistent connection), and a per-restaurant setting for which events pop up.
 The dashboard must stay open on a visible screen.

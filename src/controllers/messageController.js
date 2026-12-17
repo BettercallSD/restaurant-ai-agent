@@ -14,8 +14,14 @@ const listMessages = asyncHandler(async (req, res) => {
 });
 
 const messageCounts = asyncHandler(async (req, res) => {
-  const counts = await messageDraftRepository.countByStatus(req.restaurant.id, { channel: req.query.channel });
-  res.json({ success: true, counts });
+  const { counts, unseenFailed } = await messageDraftRepository.countByStatus(req.restaurant.id, { channel: req.query.channel });
+  res.json({ success: true, counts, unseenFailed });
 });
 
-module.exports = { listMessages, messageCounts };
+// Staff opened the Failed list: the red number on the Messages tab clears for everyone.
+const acknowledgeFailed = asyncHandler(async (req, res) => {
+  const acknowledged = await messageDraftRepository.acknowledgeFailed(req.restaurant.id, { channel: req.query.channel });
+  res.json({ success: true, acknowledged });
+});
+
+module.exports = { listMessages, messageCounts, acknowledgeFailed };

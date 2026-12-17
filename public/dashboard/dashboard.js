@@ -299,15 +299,21 @@
     // With confirmation calls on hold, only texts are listed (any earlier call drafts stay stored but hidden).
     const channel = callsOn() ? '' : 'channel=SMS';
     const filter = MESSAGE_FILTERS.find((f) => f.key === state.messageFilter) || MESSAGE_FILTERS[0];
-    const [{ counts }, { messages }] = await Promise.all([
+    const [{ counts, unseenFailed }, { messages }] = await Promise.all([
       api(`/restaurants/${state.restaurantId}/messages/counts${channel ? `?${channel}` : ''}`),
       api(`/restaurants/${state.restaurantId}/messages?status=${filter.statuses}${channel ? `&${channel}` : ''}`),
     ]);
     renderMessageFilters(counts);
-    // A quiet, always-visible count of failures on the tab, instead of a popup for every text.
+    // Looking at the Failed list is what clears the red number: it counts failed texts nobody has
+    // looked at yet, like an unread count, and comes back when a new text fails.
+    let unseen = unseenFailed;
+    if (unseen > 0 && state.messageFilter === 'FAILED' && state.activeTab === 'messages') {
+      await api(`/restaurants/${state.restaurantId}/messages/acknowledge-failed${channel ? `?${channel}` : ''}`, { method: 'POST' });
+      unseen = 0;
+    }
     $('tab-messages-button').replaceChildren(
       document.createTextNode('Messages'),
-      ...(counts.FAILED > 0 ? [el('span', { className: 'tab-badge', text: counts.FAILED, attrs: { 'aria-label': `${counts.FAILED} failed` } })] : [])
+      ...(unseen > 0 ? [el('span', { className: 'tab-badge', text: unseen, attrs: { 'aria-label': `${unseen} failed, not yet seen` } })] : [])
     );
     const rows = messages.map((m) =>
       el('tr', {}, [

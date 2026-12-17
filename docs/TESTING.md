@@ -157,7 +157,9 @@ Within 15 seconds you should see:
 - a red **Text failed** toast that stays, or one grouped "N messages failed" toast if several fail
   together (tap it: the Messages tab opens on the Failed list);
 - **nothing** for texts set to SENT, however many, and nothing when you tap Mark done;
-- a red count on the Messages tab equal to the number of failed texts.
+- a red number on the Messages tab counting failed texts you have not looked at: it stays while you
+  look at the All list, disappears when you open the **Failed** list (the failures stay listed),
+  and comes back as 1 when a new text fails.
 
 Also check that opening the page or changing the date never pops anything up, that the header's
 Refresh button is never covered on a computer, that on a phone (about 390px wide) at most two toasts

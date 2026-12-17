@@ -56,6 +56,10 @@ never hides who is still waiting.
   time) or **Failed** (with the attempts and the error) only once a provider is connected and the
   dispatcher runs.
 - The guest's name is shown here for staff, even though Nepali texts do not use it.
+- **The red number on the tab** counts failed texts that nobody has looked at yet, like an unread
+  count. Opening the **Failed** list clears it (for everyone using that dashboard), the failed texts
+  stay in that list, and it comes back when a new text fails. It is not cleared by merely opening the
+  Messages tab or looking at the All list.
 
 ### How a call or a text is chosen, and how you would know a call happened
 

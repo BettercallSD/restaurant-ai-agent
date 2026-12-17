@@ -3,7 +3,7 @@ const { pool } = require('../db/pool');
 // send_at is a restaurant-local wall-clock timestamp without time zone (see the migration), so it
 // is read back as text instead of letting `pg` turn it into a JS Date with an implicit shift.
 const COLUMNS = `id, restaurant_id, reservation_id, customer_id, kind, channel, to_phone, language, body,
-                 segments, send_at::text AS send_at, status, attempts, provider_ref, last_error, sent_at, created_at`;
+                 segments, send_at::text AS send_at, status, attempts, provider_ref, last_error, sent_at, acknowledged_at, created_at`;
 // The same columns qualified with the alias `m`, for the joined outbox query.
 const COLUMNS_M = COLUMNS.split(',')
   .map((c) => c.trim())
@@ -33,6 +33,7 @@ const mapDraft = (row) => ({
   providerRef: row.provider_ref,
   lastError: row.last_error,
   sentAt: row.sent_at,
+  acknowledgedAt: row.acknowledged_at,
   createdAt: row.created_at,
 });
 
@@ -111,18 +112,37 @@ async function listForRestaurant(restaurantId, { statuses, channel, date } = {},
   return result.rows.map(mapListed);
 }
 
-/** How many drafts are in each status (optionally for one channel), for the outbox tabs. */
+/**
+ * How many drafts are in each status (optionally for one channel), for the outbox tabs, plus how
+ * many FAILED ones nobody has looked at yet (`unseenFailed`), which is the number shown on the tab.
+ */
 async function countByStatus(restaurantId, { channel } = {}, executor = pool) {
   const result = await executor.query(
-    `SELECT status, count(*)::int AS n
+    `SELECT status, count(*)::int AS n,
+            count(*) FILTER (WHERE status = 'FAILED' AND acknowledged_at IS NULL)::int AS unseen
      FROM message_drafts
      WHERE restaurant_id = $1 AND ($2::text IS NULL OR channel = $2)
      GROUP BY status`,
     [restaurantId, channel ?? null]
   );
   const counts = { READY: 0, SENDING: 0, SENT: 0, FAILED: 0, SUPERSEDED: 0 };
-  for (const row of result.rows) counts[row.status] = row.n;
-  return counts;
+  let unseenFailed = 0;
+  for (const row of result.rows) {
+    counts[row.status] = row.n;
+    unseenFailed += row.unseen;
+  }
+  return { counts, unseenFailed };
+}
+
+/** Staff have looked at the failed list: mark every failed draft not yet seen as seen. */
+async function acknowledgeFailed(restaurantId, { channel } = {}, executor = pool) {
+  const result = await executor.query(
+    `UPDATE message_drafts SET acknowledged_at = now()
+     WHERE restaurant_id = $1 AND status = 'FAILED' AND acknowledged_at IS NULL
+       AND ($2::text IS NULL OR channel = $2)`,
+    [restaurantId, channel ?? null]
+  );
+  return result.rowCount;
 }
 
 /**
@@ -169,7 +189,7 @@ async function markSent(id, providerRef, executor = pool) {
 
 async function markFailed(id, error, executor = pool) {
   await executor.query(
-    `UPDATE message_drafts SET status = 'FAILED', last_error = $2 WHERE id = $1 AND status = 'SENDING'`,
+    `UPDATE message_drafts SET status = 'FAILED', last_error = $2, acknowledged_at = NULL WHERE id = $1 AND status = 'SENDING'`,
     [id, String(error ?? 'unknown error').slice(0, 500)]
   );
 }
@@ -187,4 +207,4 @@ async function markRetry(id, { now, delayMinutes, error }, executor = pool) {
   );
 }
 
-module.exports = { insert, supersedeReady, listForReservation, listForRestaurant, countByStatus, claimDue, markSent, markFailed, markRetry };
+module.exports = { insert, supersedeReady, listForReservation, listForRestaurant, countByStatus, acknowledgeFailed, claimDue, markSent, markFailed, markRetry };
